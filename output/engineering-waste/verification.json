@@ -1,0 +1,46 @@
+{
+  "native_gui": "passed",
+  "cases": [
+    {
+      "epsilon_min": 0,
+      "sto": 80,
+      "sheet_waste_pct": 120,
+      "sheets_used": 3,
+      "order": [
+        "Z2",
+        "Z4",
+        "Z1",
+        "Z3"
+      ]
+    },
+    {
+      "epsilon_min": 10,
+      "sto": 90,
+      "sheet_waste_pct": 20,
+      "sheets_used": 2,
+      "order": [
+        "Z1",
+        "Z2",
+        "Z4",
+        "Z3"
+      ]
+    },
+    {
+      "epsilon_min": 10,
+      "sto": 90,
+      "sheet_waste_pct": 20,
+      "sheets_used": 2,
+      "order": [
+        "Z1",
+        "Z2",
+        "Z4",
+        "Z3"
+      ]
+    }
+  ],
+  "methods": 6,
+  "gantt_pages": 2,
+  "theory_epsilon_preserved": true,
+  "stale_epsilon_results_discarded": true,
+  "unchanged_data_files": 55
+}

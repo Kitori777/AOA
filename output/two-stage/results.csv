@@ -1,0 +1,91 @@
+﻿case,method,order,scheduled_order,sto,total_tardiness_cost,sheet_waste_pct,sheets_used,completion_total,machine_count,unscheduled_count,blocked_jobs,optimality_status,admitted_optimality_status,minimum_sto_min,sto_limit_min,objective
+01_complete,COMPONENT_READY_EDD,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+01_complete,ECO_WASTE,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+01_complete,MOPT,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+01_complete,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+01_complete,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,100.0,120.0,3,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+01_complete,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,260.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+01_complete,COMPONENT_READY_EDD,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+01_complete,ECO_WASTE,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+01_complete,MOPT,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,80.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+01_complete,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+01_complete,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,100.0,120.0,3,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+01_complete,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,260.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+01_complete,COMPONENT_READY_EDD,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+01_complete,ECO_WASTE,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+01_complete,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+01_complete,MOPT,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,90.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+01_complete,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,100.0,120.0,3,180.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,80.0,90.0,waste
+01_complete,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,260.0,20.0,2,180.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,80.0,90.0,waste
+02_delivery,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+02_delivery,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+02_delivery,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+02_delivery,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+02_delivery,MZO,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+02_delivery,MO,"['Z3', 'Z2', 'Z1']","['Z3', 'Z2', 'Z1']",47.0,47.0,60.0,2,40.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+02_delivery,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+02_delivery,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+02_delivery,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+02_delivery,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+02_delivery,MZO,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+02_delivery,MO,"['Z3', 'Z2', 'Z1']","['Z3', 'Z2', 'Z1']",47.0,47.0,60.0,2,40.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+02_delivery,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,19.0,29.0,waste
+02_delivery,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,19.0,29.0,waste
+02_delivery,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",19.0,19.0,60.0,2,34.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,19.0,29.0,waste
+02_delivery,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,19.0,29.0,waste
+02_delivery,MZO,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",36.0,36.0,60.0,2,37.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,19.0,29.0,waste
+02_delivery,MO,"['Z3', 'Z2', 'Z1']","['Z3', 'Z2', 'Z1']",47.0,47.0,60.0,2,40.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,19.0,29.0,waste
+03_missing,COMPONENT_READY_EDD,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+03_missing,ECO_WASTE,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+03_missing,MO,"['Z4', 'Z1', 'Z2', 'Z5']","['Z4', 'Z1', 'Z2', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+03_missing,MOPT,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+03_missing,MT,"['Z1', 'Z2', 'Z4', 'Z5']","['Z1', 'Z2', 'Z4', 'Z5']",0.0,0.0,80.0,3,19.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,sto
+03_missing,MZO,"['Z5', 'Z2', 'Z1', 'Z4']","['Z5', 'Z2', 'Z1', 'Z4']",5.0,5.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,sto
+03_missing,COMPONENT_READY_EDD,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+03_missing,ECO_WASTE,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+03_missing,MO,"['Z4', 'Z1', 'Z2', 'Z5']","['Z4', 'Z1', 'Z2', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+03_missing,MOPT,"['Z1', 'Z4', 'Z2', 'Z5']","['Z1', 'Z4', 'Z2', 'Z5']",0.0,0.0,180.0,4,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+03_missing,MT,"['Z1', 'Z2', 'Z4', 'Z5']","['Z1', 'Z2', 'Z4', 'Z5']",0.0,0.0,80.0,3,19.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,cost
+03_missing,MZO,"['Z5', 'Z2', 'Z1', 'Z4']","['Z5', 'Z2', 'Z1', 'Z4']",5.0,5.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,cost
+03_missing,COMPONENT_READY_EDD,"['Z2', 'Z1', 'Z4', 'Z5']","['Z2', 'Z1', 'Z4', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,0.0,10.0,waste
+03_missing,ECO_WASTE,"['Z2', 'Z1', 'Z4', 'Z5']","['Z2', 'Z1', 'Z4', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,0.0,10.0,waste
+03_missing,MO,"['Z4', 'Z1', 'Z2', 'Z5']","['Z4', 'Z1', 'Z2', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,0.0,10.0,waste
+03_missing,MOPT,"['Z2', 'Z1', 'Z4', 'Z5']","['Z2', 'Z1', 'Z4', 'Z5']",0.0,0.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,0.0,10.0,waste
+03_missing,MT,"['Z1', 'Z2', 'Z4', 'Z5']","['Z1', 'Z2', 'Z4', 'Z5']",0.0,0.0,80.0,3,19.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,0.0,10.0,waste
+03_missing,MZO,"['Z5', 'Z2', 'Z1', 'Z4']","['Z5', 'Z2', 'Z1', 'Z4']",5.0,5.0,80.0,3,18.0,2,1,['Z3'],PARTIAL_PLAN,GAP_TO_OPTIMUM,0.0,10.0,waste
+04_shared,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+04_shared,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+04_shared,MO,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+04_shared,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,sto
+04_shared,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",34.0,34.0,60.0,2,31.0,2,1,['Z4'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,sto
+04_shared,MZO,"['Z2', 'Z3', 'Z1']","['Z2', 'Z3', 'Z1']",59.0,59.0,60.0,2,33.0,2,1,['Z4'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,sto
+04_shared,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+04_shared,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+04_shared,MO,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+04_shared,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,,,cost
+04_shared,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",34.0,34.0,60.0,2,31.0,2,1,['Z4'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,cost
+04_shared,MZO,"['Z2', 'Z3', 'Z1']","['Z2', 'Z3', 'Z1']",59.0,59.0,60.0,2,33.0,2,1,['Z4'],PARTIAL_PLAN,GAP_TO_OPTIMUM,,,cost
+04_shared,COMPONENT_READY_EDD,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,31.0,41.0,waste
+04_shared,ECO_WASTE,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,31.0,41.0,waste
+04_shared,MO,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,31.0,41.0,waste
+04_shared,MOPT,"['Z1', 'Z3', 'Z2']","['Z1', 'Z3', 'Z2']",31.0,31.0,60.0,2,29.0,2,1,['Z4'],PARTIAL_PLAN,OPTIMAL_CONFIRMED,31.0,41.0,waste
+04_shared,MT,"['Z1', 'Z2', 'Z3']","['Z1', 'Z2', 'Z3']",34.0,34.0,60.0,2,31.0,2,1,['Z4'],PARTIAL_PLAN,GAP_TO_OPTIMUM,31.0,41.0,waste
+04_shared,MZO,"['Z2', 'Z3', 'Z1']","['Z2', 'Z3', 'Z1']",59.0,59.0,60.0,2,33.0,2,1,['Z4'],PARTIAL_PLAN,OUTSIDE_STO_LIMIT,31.0,41.0,waste
+05_tradeoff,COMPONENT_READY_EDD,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,600.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+05_tradeoff,ECO_WASTE,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,600.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+05_tradeoff,MOPT,"['Z2', 'Z4', 'Z1', 'Z3']","['Z2', 'Z4', 'Z1', 'Z3']",80.0,600.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,sto
+05_tradeoff,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+05_tradeoff,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,520.0,120.0,3,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+05_tradeoff,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,230.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,sto
+05_tradeoff,COMPONENT_READY_EDD,"['Z2', 'Z3', 'Z1', 'Z4']","['Z2', 'Z3', 'Z1', 'Z4']",130.0,110.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+05_tradeoff,ECO_WASTE,"['Z2', 'Z3', 'Z1', 'Z4']","['Z2', 'Z3', 'Z1', 'Z4']",130.0,110.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+05_tradeoff,MOPT,"['Z2', 'Z3', 'Z1', 'Z4']","['Z2', 'Z3', 'Z1', 'Z4']",130.0,110.0,120.0,3,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,,,cost
+05_tradeoff,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,230.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+05_tradeoff,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,520.0,120.0,3,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+05_tradeoff,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],GAP_TO_OPTIMUM,GAP_TO_OPTIMUM,,,cost
+05_tradeoff,COMPONENT_READY_EDD,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+05_tradeoff,ECO_WASTE,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+05_tradeoff,MO,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+05_tradeoff,MOPT,"['Z1', 'Z2', 'Z4', 'Z3']","['Z1', 'Z2', 'Z4', 'Z3']",90.0,610.0,20.0,2,180.0,1,0,[],OPTIMAL_CONFIRMED,OPTIMAL_CONFIRMED,80.0,90.0,waste
+05_tradeoff,MT,"['Z2', 'Z4', 'Z3', 'Z1']","['Z2', 'Z4', 'Z3', 'Z1']",100.0,520.0,120.0,3,180.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,80.0,90.0,waste
+05_tradeoff,MZO,"['Z3', 'Z4', 'Z2', 'Z1']","['Z3', 'Z4', 'Z2', 'Z1']",260.0,230.0,20.0,2,180.0,1,0,[],OUTSIDE_STO_LIMIT,OUTSIDE_STO_LIMIT,80.0,90.0,waste
