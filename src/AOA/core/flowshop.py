@@ -25,6 +25,10 @@ class FlowShopJob(Job):
     machine_setup_times: tuple[float, ...] = ()
     tardiness_cost_per_min: float = 1.0
     allowed_tardiness_min: float = 0.0
+    sheet_area_pct: float | None = None
+    sheet_loss_pct: float = 0.0
+    component_record_json: str = ""
+    component_sources_json: str = ""
 
 
 @dataclass
@@ -120,6 +124,17 @@ def advance_flowshop(
 
 
 def flowshop_key(result: dict) -> tuple:
+    if result.get("waste_model") == "sheets":
+        if result.get("sto_limit_min") is None:
+            return (result["unscheduled_count"], True, 0.0, 0.0, 0.0, 0.0)
+        return (
+            result["unscheduled_count"],
+            not result["within_sto_limit"],
+            round(max(0.0, result["sto"] - result["sto_limit_min"]), 9),
+            round(result["sheet_waste_pct"], 9),
+            round(result["sto"], 9),
+            round(result["completion_total"], 9),
+        )
     return (
         result["unscheduled_count"],
         round(objective_value(result), 9),

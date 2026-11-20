@@ -1,67 +1,107 @@
-# Minimalizacja odpadu w trybie inżynierskim
+# Tryb Odpad według MPER 2014
 
-W sekcji **Co chcesz minimalizować?** wybierz **Odpad**, zaznacz
-**ECO Waste** i uruchom obliczenia. Możesz zaznaczyć również pozostałe metody,
-aby porównać je na tych samych danych. Obsługiwane jest 1–8 maszyn i do
-10 zleceń. Domyślnym kryterium nadal jest STO; wybór celu nie zapisuje CSV.
+Istniejący cel **Odpad** w trybie inżynierskim został zaktualizowany według
+R. Dylewskiego i A. Jardziocha, „Scheduling production orders, taking into
+account delays and waste”, MPER 5(3), 2014, 3–8, DOI 10.2478/mper-2014-0021.
+[Oryginalny PDF](../data/esm/article/sources/Dylewski_Jardzioch-MPER-2014.pdf).
 
-## Kolejność celów
+## Jak używać
 
-1. Mniej niezaplanowanych zleceń.
-2. Mniejszy całkowity odpad w kg.
-3. Mniejsza suma rzeczywistych opóźnień STO w minutach.
-4. Wcześniejszy koniec produkcji.
+1. Wybierz **MPER 2014 | odpad arkuszy** na liście przykładów. Wczytuje
+   powierzchnie 50%, 40%, 20%, 70% oraz czasy i terminy z tabeli 1.
+   Ustawia jedną maszynę, istniejący cel **Odpad** i ε=10 min.
+2. W tej samej sekcji **Odpad** ustaw **Dopuszczalny wzrost STO · ε [min]**.
+3. Wybierz metody i kliknij **Oblicz i porównaj**. Dostępnych jest sześć metod
+   deterministycznych. Robust jest niedostępny wyłącznie dla tego celu.
+4. Otwórz Gantty, drzewo MOpt lub Theory. Wszystkie widoki i eksport
+   korzystają z tego samego ε. Zmiana ε unieważnia poprzednie wyniki.
 
-ECO oraz Component poprawiają kolejność względem tego porównania. MT/EDD,
-MO/SPT i MZO/LPT zachowują swoje reguły, a ich harmonogramy otrzymują ocenę
-według wybranego kryterium. MOpt przeszukuje kolejności z poprawnymi dolnymi
-granicami i dominacją dla tego samego celu. Drzewo pokazuje odpad oraz granice
-w kg, a ranking, Theory, Gantty 2×2 i eksport zachowują wybrane kryterium.
-Zmiana celu unieważnia wcześniejsze wyniki.
+Nie powstał osobny tryb ani dodatkowa opcja celu. Poprzednie kryteria STO
+oraz kosztów opóźnień pozostają dostępne i zachowują swoją logikę.
 
-## Obliczenia
+## Kolejność obliczeń
 
-`odpad = suma(odpad_bazowy_i + współczynnik_zmiany × odpad_przezbrojenia_i)`
+Najpierw MOpt potwierdza minimum sumy rzeczywistych opóźnień STO. Następnie
+szuka najmniejszego odpadu arkuszy pod warunkiem:
 
-Współczynnik wynosi 0 dla jednakowego materiału i kształtu, 0,45 przy zmianie
-samego kształtu, 1 przy zmianie samego materiału i 1,2 przy zmianie obu.
-Dotyczy parametrów kolejnego zlecenia. Pierwsze zlecenie nie ma odpadu
-przezbrojenia, ponieważ model nie określa początkowego stanu linii.
+`STO ≤ potwierdzone minimum STO + ε`
 
-Odpad naliczany jest raz na zlecenie, po ostatniej maszynie; nie mnożymy go
-przez liczbę maszyn. Zlecenia zablokowane nie są wykonywane. Plan z takimi
-zleceniami jest oznaczony jako niepełny. Nieprawidłowe wartości i sumy
-przekraczające zakres liczbowy kończą obliczenia komunikatem błędu.
+ε jest tolerancją **całej sumy minut STO**. Nie jest tolerancją kosztową
+poszczególnych zleceń, procentem optimum ani kwotą pieniężną. Przy remisie
+odpadu wybieramy mniejsze STO, następnie wcześniejszy koniec produkcji.
+Identyfikatory zapewniają powtarzalny wybór jednego z równorzędnych wyników.
 
-Gdy odpad nie zależy od kolejności, rozstrzygają STO i czas zakończenia.
-Stawki oraz tolerancje kosztowe pozostają widoczne, lecz nie rozstrzygają
-remisów w trybie odpadu. Kilogramy, minuty i pieniądze nie są sumowane.
+MT/EDD, MO/SPT i MZO/LPT zachowują swoje reguły. ECO i Component poprawiają
+kolejności z uwzględnieniem tego samego limitu. Wyniki przekraczające limit
+pozostają w porównaniu z oznaczeniem **poza limitem STO**; nie są optimum
+tego kryterium, nawet jeśli mają mały odpad.
 
-Robust wybiera najpierw mniejszy deterministyczny odpad, następnie miarę
-ryzyka opóźnień (średnia + 0,5 × dodatnia różnica P90 i średniej), a potem
-miarę ryzyka końca produkcji. Obecny model awarii zatrzymuje i wznawia pracę;
-nie dodaje braków materiałowych ani ponownej obróbki. Niezależna seria
-symulacji ocenia wybraną kolejność, bez ponownego wyboru zwycięzcy.
+## Arkusze i jednostki
 
-## Przykład 3 × 10 i status optimum
+Zlecenia wykonujemy w ich kolejności. Każde zajmuje podaną powierzchnię
+jednego standardowego arkusza. Gdy zlecenie nie mieści się na pozostałej
+powierzchni, reszta staje się odpadem i otwieramy nowy arkusz. Zlecenia nie
+są dzielone. Pozostałość ostatniego arkusza także liczymy jako odpad.
 
-W istniejącym `tests/fixtures/esm/esm_jobs_10_mixed_constraints.csv`:
+`odpad [% arkusza] = liczba arkuszy × 100 − suma powierzchni zleceń [%]`
 
-| Wynik | Odpad [kg] | STO [min] |
-|---|---:|---:|
-| ECO według STO | 30 | 55 |
-| ECO według odpadu | 18 | 197 |
-| MOpt według odpadu | 18 | 175 |
+**120% to 1,2 powierzchni jednego arkusza**, a nie 120% zakupionej blachy.
+Dla 3 wykorzystanych arkuszy jest to 40% łącznej zakupionej powierzchni.
+Nie przeliczamy tej miary na kg bez grubości i gęstości materiału.
+Model dotyczy powierzchni i nie wyznacza geometrycznego nestingu.
 
-Zmniejszenie odpadu o 40% wiąże się z większym opóźnieniem. MOpt potwierdza
-minimum 18 kg i lepiej rozstrzyga remis niż ECO. Dlatego sam równy odpad
-nie uprawnia do nadania ECO statusu pełnego optimum z uwzględnieniem remisów.
-Po wyczerpaniu limitu MOpt wynik pozostaje niepotwierdzony. Robust nie dowodzi
-globalnego optimum probabilistycznego.
+Nowa opcjonalna kolumna CSV: `powierzchnia_arkusza_pct`. Przy celu Odpad
+jest wymagana dla każdego zlecenia; musi być skończona, większa od 0 i nie
+większa niż 100. Brak wartości nie jest zastępowany zerem ani odpadem w kg.
+Arkusze muszą być zgodne materiałowo; pole materiału identyfikuje również
+grupę grubości. Zlecenia zablokowane muszą zostać uzupełnione przed analizą
+pełnego planu. Samo uzupełnienie powierzchni nie nadpisuje kosztów ani czasów.
 
-`scripts/check_engineering_waste.py` odtwarza przykład poprzez przyciski GUI,
-zapisuje raport, siedem harmonogramów na dwóch stronach 2×2, drzewo oraz CSV
-w `output/engineering-waste`. Sprawdza też Theory, zmianę kryterium i
-niezmienność danych wejściowych. Testy `tests/core/test_esm_waste.py`
-porównują solver z niezależnym pełnym przeglądem małych przypadków dla
-każdej liczby maszyn od 1 do 8, także z gotowością, przezbrojeniami i blokadami.
+Pola wcześniejszego modelu odpadu produkcyjnego i przezbrojeń w kg nadal
+pozostają w danych i ocenie STO/kosztów oraz w pełnym module planowania.
+W istniejącym celu Odpad nie rozstrzygają jednak rankingu; stosujemy model
+arkuszy i ograniczenie ε z publikacji.
+
+## Odtworzenie tabeli 2
+
+| Kolejność | STO [min] | Arkusze | Odpad [% arkusza] |
+|---|---:|---:|---:|
+| U1: Z2 → Z4 → Z3 → Z1 | 100 | 3 | 120 |
+| U2: Z2 → Z4 → Z1 → Z3 | 80 | 3 | 120 |
+| U3: Z1 → Z2 → Z4 → Z3 | 90 | 2 | 20 |
+| U4: Z2 → Z1 → Z4 → Z3 | 90 | 2 | 20 |
+
+Dla ε=0 otrzymujemy U2. Dla ε=10 wybieramy U3, a U4 jest równorzędnym
+rozwiązaniem. Obie kolejności pojawiają się w zapisie odwiedzonych kandydatów.
+U1 przekracza limit 90 min. Tym samym publikacja pokazuje oszczędność jednego
+arkusza kosztem 10 dodatkowych minut sumy opóźnień.
+
+## Maszyny, drzewo i ograniczenia obliczeń
+
+Publikacja dotyczy jednej maszyny. Dla 2–8 maszyn używamy obecnego modelu
+przepływowego AOA i identycznego ograniczenia STOmin + ε; to rozszerzenie
+programu, sprawdzane niezależnie dla małych przykładów.
+
+Drzewo pokazuje rzeczywiste przeszukiwanie w przód, dolną granicę odpadu,
+STO, pozostałą powierzchnię i odcięcia przez próg ε lub granicę odpadu.
+Nie odtwarza numeracji bloków wstecznego algorytmu z publikacji. Odpad
+prefiksu obejmuje reszty zamkniętych arkuszy; w liściu dodajemy końcową rezerwę.
+Zielona ścieżka jest zachowywana także przy skróceniu widoku drzewa.
+
+Domyślny łączny budżet obu faz to 10 s i 100000 stanów. Gdy minimum STO nie
+zostało potwierdzone, analiza zgłasza brak podstaw do ustalenia progu ε.
+Jeżeli przerwano drugi etap, wynik pozostaje dopuszczalny, ale nie otrzymuje
+potwierdzenia najmniejszego odpadu. Limit zapisu śladu i limit widoku nie
+zmniejszają zakresu obliczeń. Heurystyki nie stanowią osobnego dowodu optimum.
+
+## Weryfikacja
+
+`tests/core/test_sheet_epsilon.py` obejmuje tabelę publikacji, wszystkie
+24 kolejności przykładu, dokładne zapełnienie arkuszy, zerowe i błędne dane,
+limity obliczeń oraz porównania z niezależnym przeglądem małych problemów
+dla 1, 2, 3 i 8 maszyn, z gotowością i przezbrojeniami.
+
+Uruchom `python scripts/check_engineering_waste.py`, aby sprawdzić przyciski
+programu, ε=0/10, unieważnianie wyników, Theory, dwie strony Ganttów, drzewo,
+eksport oraz niezmienność źródeł. Raport i podglądy trafiają do
+`output/engineering-waste/raport.md`.

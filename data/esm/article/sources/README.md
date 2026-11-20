@@ -1,0 +1,45 @@
+# Materiały źródłowe trybu inżynierskiego
+
+W tym folderze zebrano pięć dokumentów używanych podczas rozwoju trybu inżynierskiego AOA.
+Kopie zachowują oryginalną treść. Dane CSV pozostają w dotychczasowych folderach,
+aby aplikacja, testy i zapisane ścieżki nadal działały.
+
+| Dokument | Co z niego wykorzystujemy | Dane do wyboru w programie |
+|---|---|---|
+| [ESM (2).pdf](<ESM (2).pdf>) | Przykład czterech zleceń, STO i obliczenia drzewa jednomaszynowego | [esm_jobs.csv](../../esm_jobs.csv); odtworzenie notatki wymaga **1 maszyny**, minimum STO 80 min |
+| [mper-2017-0026.pdf](mper-2017-0026.pdf) | A. Jardzioch, R. Dylewski, „Determining the minimum sum of production order delays in a two-machine system”, MPER 8(3), 2017, 31–39, DOI 10.1515/mper-2017-0026 | [4 przykłady MPER 2017](../README.md), **2 maszyny**, oryginalne czasy etapów; minima STO: 9, 6, 1, 0 min |
+| [Art3 -v12pp.docx](<Art3 -v12pp.docx>) | Koszty opóźnień, stawki i dopuszczalne opóźnienia na jednej maszynie | [7 wariantów ART3](../costs/README.md), **1 maszyna**, cel kosztowy; minima: 80, 60, 50, 30, 110, 160, 300 j.p. |
+| [Art-Dylewski_J_D.docx](Art-Dylewski_J_D.docx) | Koszty opóźnień na dwóch maszynach | [9 wariantów DYLEWSKI](../costs/README.md), **2 maszyny**, oryginalne czasy etapów i cel kosztowy; minima: 9, 9, 16, 11, 16, 154, 183, 219, 248 j.p. |
+| [Dylewski_Jardzioch-MPER-2014.pdf](Dylewski_Jardzioch-MPER-2014.pdf) | MOpt-ε, wykorzystanie arkuszy i ograniczenie STOmin + ε | [Przykład MPER 2014](../mper_2014_sheet_waste.csv), **1 maszyna**, cel Odpad; ε=0: STO 80, 3 arkusze, odpad 120%; ε=10: STO 90, 2 arkusze, odpad 20% |
+
+## Różnice, które trzeba uwzględnić
+
+- ART3, przykład 2/W2: tabela 4 wskazuje 330 jako minimum. Dla tych samych danych
+  kolejność Z1 → Z3 → Z5 → Z4 → Z2 daje 300. Manifest danych zachowuje obie wartości.
+- Wynik i poprawność harmonogramu nie oznaczają identycznego drzewa: solver
+  przepływowy AOA rozbudowuje kolejność od początku i używa własnych dolnych granic.
+  Dokumenty pokazują rozgałęzianie od końca. Liczby i numeracja węzłów mogą się różnić.
+- ESM jest przykładem jednomaszynowym. Domyślny wybór 3 maszyn w aplikacji jest
+  eksperymentem rozszerzającym notatkę; do jej odtworzenia ustaw 1 maszynę.
+- Notatka ESM zawiera także przykład (a) z 3 zleceniami (minimum STO 10 min).
+  Nie ma go jako oddzielnej pozycji na liście przykładów. Jej reguła MZa
+  sortuje według `termin − czas`; MZO w programie jest regułą LPT, według
+  malejącego czasu. To różne definicje metod.
+- Obsługa 3–8 maszyn, gotowości komponentów, dodatkowych przezbrojeń
+  i awarii jest rozszerzeniem AOA. Te pięć dokumentów nie potwierdzają wszystkich
+  założeń rozszerzonego modelu.
+
+Sposób działania zaktualizowanego istniejącego celu Odpad opisuje [instrukcja](../../../../docs/engineering-waste.md).
+
+Zastosowanie tych materiałów wraz z BOM pokazuje [pięć przykładów dwóch kolejek](../../two_stage/README.md).
+Ich magazyny są danymi dydaktycznymi, a nie tabelami z publikacji. Opracowanie
+porównawcze w Wordzie i PDF jest zapisywane w `output/two-stage/`.
+
+## Integralność i audyt
+
+Test `test_collected_sources_preserve_the_original_documents` utrwala SHA-256
+każdego dokumentu. Dotychczasowy PDF MPER w folderze nadrzędnym pozostaje
+dla zgodności ścieżek; jest identyczny z kopią w tym folderze.
+
+Raport kontroli z 7 listopada 2026 jest zapisywany lokalnie w
+`output/source-audit/raport.md`. Raporty w `output/` nie są śledzone przez Git.

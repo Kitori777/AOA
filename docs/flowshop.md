@@ -21,8 +21,9 @@ Wybór sposobu liczenia czasu pozwala porównać dwa jawne założenia:
   każdym etapie trwa p/m. Suma czasów operacji zlecenia pozostaje równa p.
 * **Pełny czas na każdej maszynie**: każdy etap trwa p, więc suma wynosi m·p.
 
-Te warianty są też dostępne na liście przykładów; oba czytają ten sam
-`esm_jobs.csv`. Podział jest założeniem modelowym, a nie wyznaczeniem nieznanych
+Oba warianty wybiera się w ustawieniach czasu; czytają ten sam
+`esm_jobs.csv`. Lista przykładów zawiera główny plik i 21 zestawów z publikacji.
+Podział jest założeniem modelowym, a nie wyznaczeniem nieznanych
 technologicznych czasów z pomiarów. Czasy nie są zaokrąglane przed obliczeniami.
 Gotowość komponentów nadal blokuje M1, a STO naliczamy tylko po ostatnim etapie.
 Pojedynczy czas przezbrojenia jest dzielony w wariancie łącznym i powtarzany
@@ -98,6 +99,14 @@ początkowego, odtworzone prefiksy są tak oznaczone. Status w korzeniu mówi,
 czy optimum potwierdzono. Gałąź ukryta przez limit widoku nie oznacza odcięcia.
 
 ## Zgodność z artykułem
+
+Komplet pięciu wykorzystanych dokumentów: [materiały źródłowe](../data/esm/article/sources/README.md).
+Notatka ESM zawiera też przykład z 3 zleceniami, który nie ma oddzielnej pozycji
+na liście. Jej reguła MZa (`termin − czas`) różni się od MZO/LPT w programie.
+Przykład czterozleceniowy odtwarzamy na jednej maszynie z minimum STO 80 min.
+Domyślne 3 maszyny oznaczają rozszerzenie modelu, a nie odtworzenie notatki.
+Drzewo otwierane w GUI pokazuje przeszukiwanie w przód również dla jednej maszyny;
+nie odtwarza numeracji i obliczeń bloków `S0/S′`, `Kop`, `pᵢ` z notatki.
 
 Źródło: A. Jardzioch, R. Dylewski, “Determining the minimum sum of production
 order delays in a two-machine system”, MPER 8(3), 2017, 31–39,

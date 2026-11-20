@@ -11,6 +11,7 @@ import customtkinter as ctk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 
 from AOA.config import DATA_DIR
+from AOA.core.engineering_components import component_sources_json
 from AOA.core.esm_costs import OBJECTIVES, DelayPenalty, with_job_penalties
 from AOA.core.esm_project import (
     ESM_COMPARISON_METHODS,
@@ -20,6 +21,7 @@ from AOA.core.esm_project import (
     list_esm_scenarios,
     load_esm_jobs,
 )
+from AOA.core.sheet_waste import waste_description
 from AOA.gui.engineering_charts import build_esm_gantt_comparison_figure
 
 
@@ -32,6 +34,7 @@ class EsmGanttComparison(ctk.CTkFrame):
         self.machine_var = ctk.StringVar(value="3")
         self.time_mode_var = ctk.StringVar(value=ESM_TIME_MODES["total"])
         self.objective_var = ctk.StringVar(value=OBJECTIVES["sto"])
+        self.epsilon_var = ctk.StringVar(value="10")
         self._penalty_overrides: dict[str, DelayPenalty] | None = None
         self.status_var = ctk.StringVar(value="Wybierz liczbe maszyn i utworz cztery Gantty.")
         self.scenarios = {s.label: s.path for s in list_esm_scenarios(DATA_DIR / "esm")}
@@ -42,6 +45,7 @@ class EsmGanttComparison(ctk.CTkFrame):
         self.canvas: FigureCanvasTkAgg | None = None
         self.toolbar = None
         self._generation = 0
+        self._run_source_files_json = "{}"
         self._future: Future | None = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="esm-theory")
         self.grid_columnconfigure(0, weight=1)
@@ -87,6 +91,12 @@ class EsmGanttComparison(ctk.CTkFrame):
             variable=self.objective_var,
             command=self._invalidate,
         ).grid(row=1, column=0, columnspan=2, sticky="ew", pady=6)
+        epsilon_row = ctk.CTkFrame(controls, fg_color="transparent")
+        epsilon_row.grid(row=2, column=0, columnspan=2, sticky="w")
+        ctk.CTkLabel(epsilon_row, text="Odpad: dopuszczalny wzrost STO · ε [min]").pack(side="left")
+        self.epsilon_entry = ctk.CTkEntry(epsilon_row, textvariable=self.epsilon_var, width=80)
+        self.epsilon_entry.pack(side="left", padx=8)
+        self._epsilon_trace = self.epsilon_var.trace_add("write", lambda *_: self._invalidate())
         self.run_button = ctk.CTkButton(
             self,
             text="UTWORZ CZTERY GANTTY (MT / MO / MZO / MOpt)",
@@ -124,13 +134,22 @@ class EsmGanttComparison(ctk.CTkFrame):
         *,
         objective: str | None = None,
         penalties: Mapping[str, DelayPenalty] | None = None,
+        epsilon_min: float = 10.0,
     ) -> None:
         jobs = load_esm_jobs(path)
         self._penalty_overrides = dict(penalties) if penalties is not None else None
         if self._penalty_overrides is not None:
             jobs = with_job_penalties(jobs, self._penalty_overrides)
-        criterion = objective or ("cost" if esm_csv_has_costs(Path(path).read_bytes()) else "sto")
+        sheet_data = all(getattr(j, "sheet_area_pct", None) is not None for j in jobs)
+        criterion = objective or (
+            "waste"
+            if sheet_data
+            else "cost"
+            if esm_csv_has_costs(Path(path).read_bytes())
+            else "sto"
+        )
         self.objective_var.set(OBJECTIVES[criterion])
+        self.epsilon_var.set(f"{epsilon_min:g}")
         self.jobs = jobs
         self.path_var.set(str(path))
         self.machine_var.set(str(machines))
@@ -159,7 +178,10 @@ class EsmGanttComparison(ctk.CTkFrame):
         try:
             jobs = load_esm_jobs(path)
             machines = len(jobs[0].machine_times) or int(self.machine_var.get())
-            if not jobs[0].machine_times and esm_csv_has_costs(path.read_bytes()):
+            if not jobs[0].machine_times and (
+                esm_csv_has_costs(path.read_bytes())
+                or getattr(jobs[0], "sheet_area_pct", None) is not None
+            ):
                 machines = 1
             self.set_context(path, machines)
             self.scenario_var.set(label)
@@ -175,7 +197,10 @@ class EsmGanttComparison(ctk.CTkFrame):
             try:
                 jobs = load_esm_jobs(path)
                 machines = len(jobs[0].machine_times) or (
-                    1 if esm_csv_has_costs(Path(path).read_bytes()) else int(self.machine_var.get())
+                    1
+                    if esm_csv_has_costs(Path(path).read_bytes())
+                    or getattr(jobs[0], "sheet_area_pct", None) is not None
+                    else int(self.machine_var.get())
                 )
                 self.set_context(path, machines)
             except (OSError, ValueError) as exc:
@@ -217,17 +242,34 @@ class EsmGanttComparison(ctk.CTkFrame):
             return
         try:
             # Re-read so all four methods use a single fresh immutable snapshot.
+            source_files = component_sources_json(self.path_var.get())
             self.jobs = load_esm_jobs(self.path_var.get())
+            if component_sources_json(self.path_var.get()) != source_files:
+                raise ValueError(
+                    "Zamówienia, BOM lub magazyn zmieniły się podczas wczytywania. Wczytaj ponownie."
+                )
             if self._penalty_overrides is not None:
                 self.jobs = with_job_penalties(self.jobs, self._penalty_overrides)
             self._invalidate()
             generation = self._generation
+            self._run_source_files_json = source_files
+            objective = next(
+                key for key, label in OBJECTIVES.items() if label == self.objective_var.get()
+            )
+            from math import isfinite
+
+            epsilon = (
+                float(self.epsilon_var.get().replace(",", ".")) if objective == "waste" else 10.0
+            )
+            if not isfinite(epsilon) or epsilon < 0:
+                raise ValueError("ε musi być skończoną, nieujemną liczbą minut.")
             self._future = self._executor.submit(
                 evaluate_esm_methods,
                 list(self.jobs),
                 list(ESM_COMPARISON_METHODS),
                 n_machines=int(self.machine_var.get()),
                 time_mode=self.time_mode_code(),
+                epsilon_min=epsilon,
                 objective=next(
                     key for key, label in OBJECTIVES.items() if label == self.objective_var.get()
                 ),
@@ -244,6 +286,12 @@ class EsmGanttComparison(ctk.CTkFrame):
             self.after(50, lambda: self._poll(generation))
             return
         future, self._future = self._future, None
+        if self._run_source_files_json != component_sources_json(self.path_var.get()):
+            self._invalidate()
+            self.status_var.set(
+                "Pominięto wynik: zmieniły się zamówienia, BOM lub magazyn. Oblicz ponownie."
+            )
+            return
         if generation != self._generation:
             self.status_var.set(
                 "Pominieto wynik po zmianie danych lub ustawien. Utworz Gantty ponownie."
@@ -262,7 +310,7 @@ class EsmGanttComparison(ctk.CTkFrame):
             self.status_var.set(
                 f"{len(self.jobs)} zlecen, {self.machine_var.get()} maszyn; "
                 f"{ESM_TIME_MODES[self.time_mode_code()]}. MOpt: {mopt['search_status']}. "
-                f"Kryterium: {OBJECTIVES[mopt['objective']]}; odpad {mopt['total_waste_kg']:g} kg; koszt {mopt['total_tardiness_cost']:g} j.p.; STO {mopt['sto']:g} min. "
+                f"Kryterium: {OBJECTIVES[mopt['objective']]}; {waste_description(mopt)}; koszt {mopt['total_tardiness_cost']:g} j.p.; STO {mopt['sto']:g} min. "
                 "Wspolna skala i kolory. Czerwone obramowanie: opoznienie po ostatniej operacji."
             )
         except Exception as exc:
@@ -278,6 +326,7 @@ class EsmGanttComparison(ctk.CTkFrame):
             self.canvas.draw_idle()
 
     def destroy(self) -> None:
+        self.epsilon_var.trace_remove("write", self._epsilon_trace)
         self._generation += 1
         self._executor.shutdown(wait=False, cancel_futures=True)
         self._clear_chart()

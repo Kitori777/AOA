@@ -1,5 +1,7 @@
 # Przykłady artykułu MPER 2017-0026
 
+Wszystkie pięć wykorzystanych dokumentów jest zebranych w [sources](sources/README.md).
+
 Źródło: A. Jardzioch, R. Dylewski, „Determining the minimum sum of production
 order delays in a two-machine system”, Management and Production Engineering
 Review 8(3), 2017, 31–39, DOI: 10.1515/mper-2017-0026.

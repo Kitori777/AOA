@@ -17,12 +17,12 @@ SELECTED = "#123a3b"
 OBJECTIVE_COPY = {
     "sto": ("Opóźnienia", "Najmniej minut spóźnienia względem terminów."),
     "cost": ("Koszt opóźnień", "Najmniejsza suma kar według stawek zleceń."),
-    "waste": ("Odpad", "Najmniej kg odpadu z produkcji i przezbrojeń."),
+    "waste": ("Odpad", "Najmniej odpadu arkuszy w granicy minimum STO + ε (MPER 2014)."),
 }
 OBJECTIVE_DETAIL = {
     "sto": "Remisy: mniej odpadu, potem wcześniejszy koniec produkcji.",
     "cost": "Kara dotyczy opóźnienia ponad tolerancję. Remisy: odpad, potem koniec produkcji.",
-    "waste": "Odpad ma pierwszeństwo. Remisy: mniej opóźnień, potem wcześniejszy koniec.",
+    "waste": "Najpierw minimum STO, następnie odpad w dopuszczalnym limicie. ε w minutach, odpad w % arkusza; bez przeliczania na kg.",
 }
 
 
@@ -44,11 +44,14 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         on_objective: Callable[[str], None],
         on_costs: Callable[[], None],
         on_preset: Callable[[str], None],
+        epsilon_var: ctk.StringVar | None = None,
+        on_epsilon: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent, fg_color="transparent")
         self.machine_var = machine_var
         self.time_mode_var = time_mode_var
         self.objective_var = objective_var
+        self.epsilon_var = epsilon_var or ctk.StringVar(value="10")
         self.method_vars = method_vars
         self._on_objective = on_objective
         self._jobs: tuple[Job, ...] = ()
@@ -181,6 +184,13 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
             font=("Segoe UI", 12),
         )
         self.cost_button.grid(row=0, column=1, rowspan=2, padx=(0, 10), pady=9)
+        self.epsilon_row = ctk.CTkFrame(self.objective_rows["waste"], fg_color="transparent")
+        self.epsilon_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(0, 10))
+        ctk.CTkLabel(self.epsilon_row, text="Dopuszczalny wzrost STO · ε [min]").pack(side="left")
+        self.epsilon_entry = ctk.CTkEntry(self.epsilon_row, textvariable=self.epsilon_var, width=75)
+        self.epsilon_entry.pack(side="left", padx=10)
+        token = self.epsilon_var.trace_add("write", lambda *_: on_epsilon() if on_epsilon else None)
+        self._traces.append((self.epsilon_var, token))
         self.detail_var = ctk.StringVar()
         self.detail_label = ctk.CTkLabel(
             self.objective_card,
@@ -317,20 +327,37 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
                 border_color=ACCENT if code == objective else COLORS["border_soft"],
             )
         self.detail_var.set(OBJECTIVE_DETAIL[objective])
+        if objective == "waste":
+            self.epsilon_row.grid()
+        else:
+            self.epsilon_row.grid_remove()
         selected = {method for method, variable in self.method_vars.items() if variable.get()}
-        self.count_var.set(f"Wybrano {len(selected)} z {len(self.method_vars)}")
+        available = set(self.method_vars) - ({"ROBUST_MC"} if objective == "waste" else set())
+        self.count_var.set(f"Wybrano {len(selected & available)} z {len(available)}")
         basic = {"MT", "MO", "MZO", "MOPT"}
         groups = {
             "basic": basic,
-            "extra": set(self.method_vars) - basic,
-            "all": set(self.method_vars),
+            "extra": available - basic,
+            "all": available,
         }
         for code, button in self.preset_buttons.items():
             active = selected == groups[code]
             button.configure(
+                text={
+                    "basic": f"Podstawowe · {len(basic)}",
+                    "extra": f"Rozszerzone · {len(available - basic)}",
+                    "all": f"Wszystkie · {len(available)}",
+                }[code],
                 fg_color=SELECTED if active else COLORS["surface_raised"],
                 border_color=ACCENT if active else COLORS["border"],
             )
+        self.methods_note.configure(
+            text=(
+                "Odpad arkuszy: 6 metod deterministycznych. Robust jest niedostępny, ponieważ ε ogranicza STO bez losowych awarii."
+                if objective == "waste"
+                else "Podstawowe: MT, MO, MZO, MOpt. Rozszerzone: ECO, Komponenty, Robust."
+            )
+        )
         if not self._jobs:
             self.example_var.set(
                 "Po wczytaniu danych zobaczysz tutaj przykład z pierwszego zlecenia."

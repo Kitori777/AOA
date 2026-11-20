@@ -82,6 +82,7 @@ def annotate_component_readiness(
     *,
     product_col: str = "produkt_id",
     quantity_col: str = "ilosc_szt",
+    round_values: bool = True,
 ) -> pd.DataFrame:
     """Reserve component lots in order sequence and calculate material release times.
 
@@ -168,15 +169,19 @@ def annotate_component_readiness(
                     {
                         "sku": sku,
                         "lot_id": lot.lot_id,
-                        "quantity": round(used, 4),
-                        "available_at_h": round(lot.available_at_h, 3),
+                        "quantity": round(used, 4) if round_values else used,
+                        "available_at_h": round(lot.available_at_h, 3)
+                        if round_values
+                        else lot.available_at_h,
                     }
                 )
-        ready_values.append(round(ready_at, 3))
-        wait_values.append(round(max(0.0, ready_at), 3))
+        ready_values.append(round(ready_at, 3) if round_values else ready_at)
+        wait_values.append(round(max(0.0, ready_at), 3) if round_values else max(0.0, ready_at))
         missing_values.append("")
         status_values.append(READY if ready_at <= 0 else WAITING_COMPONENTS)
-        reservation_values.append(json.dumps(reservations, ensure_ascii=False, separators=(",", ":")))
+        reservation_values.append(
+            json.dumps(reservations, ensure_ascii=False, separators=(",", ":"))
+        )
 
     out["components_ready_h"] = ready_values
     out["material_wait_h"] = wait_values

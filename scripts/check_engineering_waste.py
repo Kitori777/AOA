@@ -1,4 +1,4 @@
-"""Button-driven waste objective check, exports and a reproducible 3 x 10 report."""
+"""Native checks of the updated, existing waste mode against MPER 2014."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import customtkinter as ctk
+from PIL import ImageGrab
 
 import AOA.gui.pages.engineering_mode_page as module
-from AOA.config import BASE_DIR, DATA_DIR
+from AOA.config import DATA_DIR
 from AOA.core.esm_costs import OBJECTIVES
-from AOA.core.esm_project import evaluate_esm_methods
 from AOA.gui.pages.engineering_mode_page import EngineeringModePage
 from AOA.gui.pages.theory_page import TheoryPage
 
@@ -25,16 +25,23 @@ def main() -> None:
     before = {
         p: sha256(p.read_bytes()).hexdigest() for p in (DATA_DIR / "esm").rglob("*") if p.is_file()
     }
-    source = BASE_DIR / "tests/fixtures/esm/esm_jobs_10_mixed_constraints.csv"
     root = ctk.CTk()
     root.withdraw()
     errors = []
-    root.report_callback_exception = lambda *error: errors.append(error)
+    root.report_callback_exception = lambda *error: errors.append(str(error))
     page = EngineeringModePage(root)
     page.pack(fill="both", expand=True)
-    deadline = time.monotonic() + 180
     windows = []
     original = module.GanttComparisonWindow
+    records = []
+
+    def wait(predicate):
+        deadline = time.monotonic() + 120
+        while not predicate():
+            assert time.monotonic() < deadline, (page.status_var.get(), errors)
+            root.update()
+            time.sleep(0.01)
+        root.update_idletasks()
 
     def capture(parent, results):
         window = original(parent, results)
@@ -42,54 +49,58 @@ def main() -> None:
         windows.append(window)
         return window
 
-    def wait(predicate):
-        while not predicate():
-            assert time.monotonic() < deadline, (page.status_var.get(), errors)
-            root.update()
-            time.sleep(0.01)
-        root.update_idletasks()
+    def calculate(epsilon, sto, waste, sheets):
+        page.epsilon_var.set(str(epsilon))
+        page.run_button.invoke()
+        wait(lambda: bool(page.results))
+        result = next(r for r in page.results if r["method"] == "MOPT")
+        assert (result["sto"], result["sheet_waste_pct"], result["sheets_used"]) == (
+            sto,
+            waste,
+            sheets,
+        )
+        assert result["optimality_status"] == "OPTIMAL_CONFIRMED"
+        records.append(
+            {
+                "epsilon_min": epsilon,
+                "sto": sto,
+                "sheet_waste_pct": waste,
+                "sheets_used": sheets,
+                "order": result["order"],
+            }
+        )
+        return result
 
     try:
         wait(lambda: bool(page.jobs))
-        assert page.objective_code() == "sto" and page.machine_var.get() == "3"
-        page.path_var.set(str(source))
-        page.load_selected_data()
-        assert len(page.jobs) == 10 and page.machine_var.get() == "3"
-        baseline = evaluate_esm_methods(page.jobs, ["ECO_WASTE"], n_machines=3)[0]
-        page.objective_var.set(OBJECTIVES["waste"])
-        page._objective_changed("")
-        page.preset_buttons["all"].invoke()
+        label = next(s.label for s in page.scenarios if s.path.name == "mper_2014_sheet_waste.csv")
+        page.scenario_var.set(label)
+        page.select_scenario(label)
+        assert page.objective_code() == "waste" and page.machine_var.get() == "1"
+        assert page.epsilon_var.get() == "10"
+        assert page.method_checkboxes["ROBUST_MC"].cget("state") == "disabled"
+        page.select_method_preset("basic")
+        calculate(0, 80, 120, 3)
+        calculate(10, 90, 20, 2)
+        assert "%" in page.result_tree.heading("waste")["text"]
+        page.select_method_preset("all")
+        assert sum(v.get() for v in page.method_vars.values()) == 6
         with patch.object(module, "GanttComparisonWindow", capture):
             page.gantt_button.invoke()
             wait(lambda: bool(windows))
-        assert len(page.results) == 7 and len(windows[0].figures) == 2
-        assert all(r["objective"] == "waste" for r in page.results)
-        eco = next(r for r in page.results if r["method"] == "ECO_WASTE")
-        mopt = next(r for r in page.results if r["method"] == "MOPT")
-        robust = next(r for r in page.results if r["method"] == "ROBUST_MC")
-        assert eco["total_waste_kg"] < baseline["total_waste_kg"]
-        assert mopt["optimality_status"] == "OPTIMAL_CONFIRMED"
-        assert robust["risk_validation_summary"]["seed"] == 43
-        for figure in windows[0].figures:
-            assert OBJECTIVES["waste"] in figure._suptitle.get_text()
-            assert all("odpad =" in ax.get_title() for ax in figure.axes if ax.axison)
-        with patch("AOA.gui.gantt_window.filedialog.askdirectory", return_value=str(output)):
-            windows[0].export_button.invoke()
+        assert len(page.results) == 6 and len(windows[0].figures) == 2
         for index, figure in enumerate(windows[0].figures, 1):
-            figure.savefig(output / f"gantt-{index}.png", dpi=130)
+            assert all("arkusz" in ax.get_title() for ax in figure.axes if ax.axison)
+            figure.savefig(output / f"gantt-{index}.png", dpi=120)
+            figure.savefig(output / f"gantt-{index}.svg")
 
         def tree_capture(_title, figure, note):
-            assert "Minimalizacja odpadu" in note
-            figure.savefig(output / "tree-waste.png", dpi=130)
+            assert "20%" in note and "arkusze: 2" in note
+            figure.savefig(output / "tree-waste.png", dpi=120)
             figure.savefig(output / "tree-waste.svg")
 
         with patch.object(page, "_show_figure", tree_capture):
             page.show_mopt_tree()
-        for iid, result in page.result_by_iid.items():
-            if result["method"] == "ECO_WASTE":
-                page.result_tree.selection_set(iid)
-        page.copy_result_description()
-        assert "Minimalizacja odpadu [kg]" in root.clipboard_get()
         for kind in ("comparison", "operations"):
             destination = output / f"{kind}.csv"
             with patch.object(
@@ -99,9 +110,13 @@ def main() -> None:
             with destination.open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream, delimiter=";"))
             assert rows and all(row["kryterium"] == "waste" for row in rows)
+            assert all(float(row["epsilon_min"].replace(",", ".")) == 10 for row in rows)
+            if kind == "comparison":
+                assert any(row["liczba_arkuszy"] == "2" for row in rows)
+            else:
+                assert any(row["numer_arkusza"] == "2" for row in rows)
 
         theory = TheoryPage(root)
-        theory.pack(fill="both", expand=True)
         with (
             patch.object(
                 root, "pages", {"EngineeringModePage": page, "TheoryPage": theory}, create=True
@@ -110,93 +125,101 @@ def main() -> None:
         ):
             page.show_theory_gantts()
         wait(lambda: bool(theory.esm_comparison.results))
-        theory_mopt = next(r for r in theory.esm_comparison.results if r["method"] == "MOPT")
-        assert theory_mopt["objective"] == "waste"
-        assert theory_mopt["total_waste_kg"] == mopt["total_waste_kg"]
+        comparison = theory.esm_comparison
+        assert comparison.epsilon_var.get() == "10"
+        assert next(r for r in comparison.results if r["method"] == "MOPT")["sheet_waste_pct"] == 20
+        comparison.epsilon_var.set("0")
+        assert not comparison.results
+        comparison.run_analysis()
+        wait(lambda: bool(comparison.results))
+        assert (
+            next(r for r in comparison.results if r["method"] == "MOPT")["sheet_waste_pct"] == 120
+        )
+
+        root.geometry("1400x1000+20+20")
+        root.deiconify()
+        root.update()
+        page.page._parent_canvas.yview_moveto(0.27)
+        root.update()
+        x, y = root.winfo_rootx(), root.winfo_rooty()
+        ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save(
+            output / "panel.png"
+        )
+        root.withdraw()
+        page.epsilon_var.set("0")
+        assert not page.results and all(b.cget("state") == "disabled" for b in page.export_buttons)
+        calculate(10, 90, 20, 2)
+        page.epsilon_var.set("0")
+        page.run_button.invoke()
+        page.epsilon_var.set("10")
+        wait(lambda: page._future is None)
+        assert not page.results and "Pominieto" in page.status_var.get()
         page.objective_var.set(OBJECTIVES["sto"])
         page._objective_changed("")
-        assert not page.results and all(
-            button.cget("state") == "disabled" for button in page.export_buttons
-        )
-        assert {p: sha256(p.read_bytes()).hexdigest() for p in before} == before
+        assert page.method_checkboxes["ROBUST_MC"].cget("state") == "normal"
+        assert all(sha256(p.read_bytes()).hexdigest() == digest for p, digest in before.items())
         assert not errors, errors
-
-        results = windows[0].results
-        fields = (
-            "method",
-            "objective",
-            "order",
-            "sto",
-            "total_waste_kg",
-            "total_tardiness_cost",
-            "completion_total",
-            "elapsed_s",
-            "optimality_status",
-            "search_states",
-            "lower_bound",
-        )
-        verification = {
-            "native_gui": "passed",
-            "methods": 7,
-            "gantt_pages": 2,
-            "callbacks_errors": 0,
-            "unchanged_data_files": len(before),
-            "risk_validation_seed": 43,
-            "theory_criterion_preserved": True,
-            "stale_results_invalidated": True,
-            "baseline_eco_sto": {key: baseline[key] for key in fields if key in baseline},
-            "results": [{key: r[key] for key in fields if key in r} for r in results],
-        }
         (output / "verification.json").write_text(
-            json.dumps(verification, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(
+                {
+                    "native_gui": "passed",
+                    "cases": records,
+                    "methods": 6,
+                    "gantt_pages": 2,
+                    "theory_epsilon_preserved": True,
+                    "stale_epsilon_results_discarded": True,
+                    "unchanged_data_files": len(before),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
         )
-        reduction = 100 * (1 - eco["total_waste_kg"] / baseline["total_waste_kg"])
-        lines = [
-            "# Minimalizacja odpadu — 3 maszyny i 10 zleceń",
-            "",
-            f"Źródło: `{source.name}`. Dane wejściowe pozostały bez zmian ({len(before)} pliki).",
-            "",
-            "W sekcji **Co chcesz minimalizować?** wybierz **Odpad**, zaznacz ECO Waste i uruchom obliczenia.",
-            "",
-            f"ECO: {baseline['total_waste_kg']:g} → {eco['total_waste_kg']:g} kg (−{reduction:.0f}%). "
-            f"STO: {baseline['sto']:g} → {eco['sto']:g} min. To zamierzony kompromis: odpad ma pierwszeństwo.",
-            "",
-            f"MOpt potwierdził minimum {mopt['total_waste_kg']:g} kg; przy tym odpadzie znalazł STO {mopt['sto']:g} min. "
-            f"ECO ma STO {eco['sto']:g} min, więc nie osiąga pełnego optimum kryterium z rozstrzyganiem remisów.",
-            "",
-            "| Metoda | Odpad [kg] | STO [min] | Koniec [min] | Obliczenia [s] | Status |",
-            "|---|---:|---:|---:|---:|---|",
-        ]
-        lines.extend(
-            f"| {r['method']} | {r['total_waste_kg']:g} | {r['sto']:g} | {r['completion_total']:g} | {r['elapsed_s']:.3f} | {r['optimality_status']} |"
-            for r in results
+        (output / "raport.md").write_text(
+            """# Zaktualizowany tryb Odpad według MPER 2014
+
+Istniejący cel Odpad porównuje teraz wykorzystanie arkuszy przy ograniczeniu STOmin + ε.
+Wybierz przykład MPER 2014. Automatycznie ustawia 1 maszynę, cel Odpad oraz ε=10 min.
+
+| ε | STO | Arkusze | Odpad względem powierzchni jednego arkusza |
+|---|---:|---:|---:|
+| 0 min | 80 min | 3 | 120% (1,2 arkusza) |
+| 10 min | 90 min | 2 | 20% (0,2 arkusza) |
+
+Dla ε=10 równorzędne kolejności to Z1 → Z2 → Z4 → Z3 i Z2 → Z1 → Z4 → Z3.
+Program wybiera pierwszą. ε dotyczy sumy minut opóźnienia, nie tolerancji kosztowej każdego zlecenia.
+MT daje STO 100 i jest poza limitem 90 min. MZO także jest oznaczone poza limitem.
+Wyniki poza limitem pozostają widoczne do porównania i nie otrzymują potwierdzenia optimum.
+
+![Panel istniejącego celu Odpad](panel.png)
+
+![Gantty metod podstawowych](gantt-1.png)
+
+![Gantty ECO i Component](gantt-2.png)
+
+[Drzewo MOpt z progiem STO i odcięciami](tree-waste.svg).
+
+Model arkusza jest modelem powierzchniowym z publikacji, nie geometrycznym nestingiem.
+Zlecenie zajmuje od 0 do 100% arkusza (0 wykluczone) i nie jest dzielone.
+Zlecenie, które nie mieści się w pozostałej powierzchni, rozpoczyna nowy arkusz.
+Rezerwa ostatniego arkusza również stanowi odpad. 120% oznacza odpad równy
+1,2 powierzchni arkusza; nie 120% całej kupionej blachy. Nie przeliczamy go na kg.
+Wspólne arkusze muszą być materiałowo zgodne. Koszty i STO zachowują dotychczasową logikę.
+
+Pierwszy etap musi potwierdzić minimum STO. Jeśli zabraknie budżetu, nie ustalamy
+pozornego minimum. Przerwany drugi etap daje wynik w limicie, ale bez dowodu
+najmniejszego odpadu. Drzewo przedstawia rzeczywiste przeszukiwanie w przód,
+a nie identyczną numerację bloków z publikacji. Limit widoku nie ogranicza obliczeń.
+Robust jest wyłączony tylko w celu Odpad; nie potwierdzamy ε dla losowych awarii.
+
+Test przycisków obejmuje ε=0 i 10, sześć metod, Gantty na dwóch stronach,
+eksport CSV/PNG/SVG, drzewo, przekazanie ε do Theory, odrzucenie wyniku
+po zmianie ε w trakcie obliczeń oraz niezmienność danych. Szczegóły: [verification.json](verification.json).
+""",
+            encoding="utf-8",
         )
-        lines.extend(
-            [
-                "",
-                "![Gantty metod podstawowych](gantt-1.png)",
-                "",
-                "![Gantty ECO, Component i Robust](gantt-2.png)",
-                "",
-                "![Drzewo MOpt](tree-waste.png)",
-                "",
-                "Odpad bazowy i odpad zmiany materiału/kształtu naliczamy raz na zlecenie. "
-                "Brak początkowego stanu linii oznacza zerowy odpad przezbrojenia przed pierwszym zleceniem. "
-                "Zlecenia zablokowane nie są wykonywane i nie wnoszą odpadu.",
-                "",
-                "Robust zachowuje deterministyczny odpad; ryzyko opóźnień rozstrzyga remis. "
-                "Awarie w tym modelu zatrzymują i wznawiają pracę, bez dodatkowych braków materiałowych. "
-                "Jego wynik nie jest dowodem optimum probabilistycznego.",
-                "",
-                "Test natywnego GUI obejmuje przycisk Gantta (dwie strony 2×2), eksport CSV/PNG/SVG, "
-                "przekazanie kryterium do Theory i unieważnienie wyników po zmianie celu. "
-                "Szczegóły i czasy: [verification.json](verification.json).",
-            ]
-        )
-        (output / "raport.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(
-            f"ENGINEERING_WASTE_GUI_OK eco={eco['total_waste_kg']:g}kg baseline={baseline['total_waste_kg']:g}kg mopt={mopt['total_waste_kg']:g}kg proof=OK pages=2 theory=OK exports=OK data={len(before)}_unchanged",
-            flush=True,
+            "ENGINEERING_WASTE_GUI_OK MPER2014 epsilon0=80min_120pct_3sheets epsilon10=90min_20pct_2sheets methods=6 theory=OK stale_epsilon=discarded exports=OK sources=unchanged"
         )
     finally:
         root.destroy()

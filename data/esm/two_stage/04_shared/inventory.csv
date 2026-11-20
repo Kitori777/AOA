@@ -1,0 +1,3 @@
+lot_id,component_sku,quantity,available_at_min
+NOW,SHARED,2,0
+DELIVERY,SHARED,3,20

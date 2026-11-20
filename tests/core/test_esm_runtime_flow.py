@@ -70,7 +70,10 @@ def test_single_time_runs_all_methods_through_each_machine_without_changing_inpu
 
 
 def test_existing_explicit_examples_can_be_recalculated_for_any_machine_count():
-    for path in Path("data/esm").rglob("*.csv"):
+    from AOA.core.esm_project import list_esm_scenarios
+
+    for scenario in list_esm_scenarios("data/esm"):
+        path = scenario.path
         source = path.read_bytes()
         jobs = load_esm_jobs(path)
         for count in range(1, 9):

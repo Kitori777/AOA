@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 OBJECTIVES = {
     "sto": "Suma opóźnień [min]",
     "cost": "Koszt opóźnień [j.p.]",
-    "waste": "Minimalizacja odpadu [kg]",
+    "waste": "Odpad arkuszy przy limicie STO (MOpt-ε)",
 }
 
 
@@ -58,6 +58,8 @@ def cost_parameters(jobs: Sequence[Job]) -> dict[str, dict[str, float]]:
 
 
 def objective_value(result: dict) -> float:
+    if result.get("waste_model") == "sheets":
+        return result["sheet_waste_pct"]
     objective = result.get("objective", "sto")
     if objective == "waste":
         return result["total_waste_kg"]

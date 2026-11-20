@@ -1,0 +1,5 @@
+zlecenie,produkt_id,ilosc_szt,czas_obrobki_min,termin_min,powierzchnia_arkusza_pct,koszt_opoznienia_na_min,dopuszczalne_opoznienie_min
+Z1,P1,1,10,150,50,1,0
+Z2,P2,1,20,30,40,1,0
+Z3,P3,1,100,110,20,1,0
+Z4,P4,1,50,60,70,1,0

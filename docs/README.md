@@ -9,9 +9,12 @@
 | [Architektura](architecture.md) | Odpowiedzialność modułów i przepływ danych. |
 | [Tryb inżynierski: przepływ przez maszyny](flowshop.md) | Model obliczeń, 1–8 maszyn, heurystyki, drzewo i Gantt. |
 | [Koszty opóźnień](engineering-costs.md) | Stawki, tolerancje, kryterium kosztowe, MOpt i ryzyko Monte Carlo. |
-| [Minimalizacja odpadu](engineering-waste.md) | ECO według kg, remisy STO, porównanie MOpt i przykład 3 × 10. |
+| [Minimalizacja odpadu](engineering-waste.md) | MOpt-ε, arkusze, limit STO i odtworzenie MPER 2014. |
+| [Dwie kolejki w trybie inżynierskim](engineering-components.md) | BOM, rezerwacje, dostawy, małe przykłady i wyniki częściowe. |
+| [Analiza co jeśli](engineering-what-if.md) | Przyczyny zmian, dowolny algorytm, dostawy, straty procesu i wrażliwość wyników. |
 | [Osiem przypadków do pracy inżynierskiej](engineering-cases.md) | Cel przykładów, ograniczenia porównań i odtwarzanie raportu. |
-| [Dane ESM i artykuł PDF](../data/esm/README.md) | Główny CSV, dane syntetyczne i przykłady z publikacji. |
+| [Dane ESM i artykuły](../data/esm/README.md) | Główny CSV, 21 przykładów ze źródeł, pięć demonstracji dwóch kolejek i cztery zestawy co jeśli. |
+| [Materiały źródłowe](../data/esm/article/sources/README.md) | Pięć dokumentów, powiązania z danymi i różnice względem oryginałów. |
 | [Raporty, drzewa i Gantty](../output/README.md) | Lokalnie zapisane wyniki oraz obrazy porównania 2 × 2. |
 
 `alice_brain.json` zawiera bazę odpowiedzi lokalnej asystentki ALICE.

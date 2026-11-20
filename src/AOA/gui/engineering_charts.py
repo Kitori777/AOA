@@ -6,6 +6,7 @@ from matplotlib.patches import Patch
 
 from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import EsmTreeNode, build_esm_gantt_rows
+from AOA.core.sheet_waste import waste_description
 from AOA.core.visualization_service import build_solution_tree_figure_from_records
 
 
@@ -144,12 +145,15 @@ def _draw_gantt(
     suffix = f" | niezaplanowane: {unscheduled}" if unscheduled else ""
     title = f"Gantt - {method_label}{suffix}"
     if compact:
-        title += (
-            f"\nodpad = {result.get('total_waste_kg', 0):.2f} kg | STO = {result['sto']:.2f} min"
-        )
+        title += f"\n{waste_description(result)} | STO = {result['sto']:.2f} min"
         title += f"\nkoniec = {result['completion_total']:.2f} min"
         if "total_tardiness_cost" in result:
             title += f" | koszt = {result['total_tardiness_cost']:.2f} j.p."
+        if result.get("waste_model") == "sheets" and result.get("minimum_sto_min") is not None:
+            title += (
+                f"\nSTOmin={result['minimum_sto_min']:g} + ε={result['epsilon_min']:g} → limit {result['sto_limit_min']:g} min"
+                + (" | POZA LIMITEM" if not result["within_sto_limit"] else "")
+            )
     axis.set_title(
         title, color="white", fontsize=10 if compact else 12, pad=20 if distant_deadlines else 10
     )
@@ -173,7 +177,7 @@ def build_esm_gantt_figure(result: dict, method_label: str) -> Figure:
             0.5,
             0.02,
             f"Przeplyw | {result['machine_count']} maszyn | STO={result['sto']:g} min | "
-            f"Koniec={result['completion_total']:g} min | odpad={result['total_waste_kg']:.2f} kg | "
+            f"Koniec={result['completion_total']:g} min | {waste_description(result)} | "
             f"koszt={result.get('total_tardiness_cost', 0):.2f} j.p. | "
             "szare: przezbrojenie; czerwone: opoznienie",
             ha="center",

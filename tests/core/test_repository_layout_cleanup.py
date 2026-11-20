@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pandas as pd
@@ -21,7 +22,20 @@ def test_esm_data_is_the_only_tracked_data_source():
         "data/esm/article/mper-2017-0026.pdf",
     ]
     expected += [f"data/esm/article/esm_paper_0{i}.csv" for i in range(1, 5)]
+    expected += ["data/esm/article/mper_2014_sheet_waste.csv"]
     expected += ["data/esm/article/costs/README.md", "data/esm/article/costs/manifest.json"]
+    sources = Path("data/esm/article/sources")
+    expected += [
+        (sources / name).as_posix()
+        for name in (
+            "README.md",
+            "ESM (2).pdf",
+            "mper-2017-0026.pdf",
+            "Art3 -v12pp.docx",
+            "Art-Dylewski_J_D.docx",
+            "Dylewski_Jardzioch-MPER-2014.pdf",
+        )
+    ]
     costs = Path("data/esm/article/costs")
     cases = json.loads((costs / "manifest.json").read_text(encoding="utf-8"))
     assert len(cases) == 16
@@ -31,7 +45,41 @@ def test_esm_data_is_the_only_tracked_data_source():
         "DYLEWSKI_2_maszyny",
     }
     expected += [(costs / case["file"]).as_posix() for case in cases]
+    root = Path("data/esm/two_stage")
+    examples = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    expected += [(root / "manifest.json").as_posix(), (root / "README.md").as_posix()]
+    for example in examples:
+        folder = root / Path(example["file"]).parent
+        expected += [
+            (root / example["file"]).as_posix(),
+            *[(folder / name).as_posix() for name in ("bom.csv", "inventory.csv", "README.md")],
+        ]
+    what_if = Path("data/esm/what_if")
+    what_if_cases = json.loads((what_if / "manifest.json").read_text(encoding="utf-8"))
+    expected += [(what_if / "README.md").as_posix(), (what_if / "manifest.json").as_posix()]
+    for case in what_if_cases:
+        folder = what_if / Path(case["file"]).parent
+        expected += [
+            (what_if / case["file"]).as_posix(),
+            *[(folder / name).as_posix() for name in ("bom.csv", "inventory.csv", "README.md")],
+        ]
     assert existing == sorted(expected)
+
+
+def test_collected_sources_preserve_the_original_documents():
+    sources = Path("data/esm/article/sources")
+    expected = {
+        "Dylewski_Jardzioch-MPER-2014.pdf": "97d86f7b974f07429b0665d65dc98ec651bdd912730db1674255dbd715d61abc",
+        "ESM (2).pdf": "2dbe3d002a60224045e901bbd8f7f7cd26ca685a0167eb8fea34ce68f8c2b5f4",
+        "mper-2017-0026.pdf": "560185d311cc503abbc19a637c4024bdc65caf391cb282ac511ac9eec15e0dff",
+        "Art3 -v12pp.docx": "c160a6d497b60b79caf6f9153547b4d70444117e62e5773597891d43a437225e",
+        "Art-Dylewski_J_D.docx": "6f8ade683b4e245b51cb01b4031327cd20411dc9844f591533aaea6ee3a33a88",
+    }
+    for name, digest in expected.items():
+        assert sha256((sources / name).read_bytes()).hexdigest() == digest
+    assert (sources / "mper-2017-0026.pdf").read_bytes() == Path(
+        "data/esm/article/mper-2017-0026.pdf"
+    ).read_bytes()
 
 
 def test_synthetic_regression_data_is_outside_the_selectable_data_directory():

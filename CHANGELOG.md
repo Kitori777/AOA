@@ -1,5 +1,47 @@
 ﻿# CHANGELOG
 
+## Unreleased - 2026-11-10
+
+* Rozbudowano analizę co jeśli o cztery opracowane eksperymenty: wybór
+  operacji do usprawnienia, zmianę odbiorcy zapasu, zmianę lidera MT/MO
+  oraz wspólny wpływ dwóch zdarzeń. Dwa nowe zestawy mają cztery zlecenia
+  na jednej lub dwóch maszynach; pozostałe lekcje wykorzystują istniejące dane.
+* Dodano porównanie A/B/A+B, analizę lidera dla kolejnych wartości,
+  zachowanie remisów i osobny punkt odniesienia MOpt. Wyniki częściowe
+  nie otrzymują lidera; zmiana portfela blokuje interpretację wspólnego efektu.
+  Eksport zawiera pełny zapis nowych analiz.
+
+## Unreleased - 2026-11-07
+
+* W Pracy inżynierskiej dodano „Co jeśli i dlaczego”: 14 rodzajów zdarzeń,
+  wybór algorytmu oraz oddzielne porównanie planu bazowego, starej kolejności
+  po zdarzeniu i ponownego planowania. Dostępne są serie przyczyn, analiza
+  wrażliwości, kolejne etapy złożonego wariantu i eksport CSV/JSON/PNG/SVG.
+* Strata procesu zajmuje powierzchnię arkusza i jest rozliczana oddzielnie
+  od niewykorzystanej powierzchni. Zmiany dostaw i terminów przeliczają BOM
+  i rezerwacje. Dodano dwa autorskie przykłady po 4–5 zleceń na 1–2 maszynach.
+* Rozbudowano istniejącą Pracę inżynierską o dwie kolejki: wspólną kontrolę
+  BOM i zapasu oraz produkcję dopuszczonych zleceń według terminu, kosztu
+  lub odpadu z limitem STOmin + ε. Brak kompletu nie rezerwuje części zapasu;
+  przyszła potwierdzona dostawa ogranicza start operacji. Plan z brakami
+  pozostaje jawnie częściowy, także przy potwierdzonym optimum jego części.
+* Dodano pięć przykładów po 3–5 zleceń na 1–2 maszynach, widoczne tabele
+  obu kolejek, eksport komponentów oraz ochronę przed eksportem nieaktualnych
+  danych i nadpisaniem źródeł. Theory korzysta z tej samej kontroli BOM.
+  Skrypty odtwarzają porównania liczbowe i opracowanie DOCX/PDF pięciu źródeł.
+* Zaktualizowano istniejący cel Odpad w trybie inżynierskim według MPER 2014:
+  wykorzystanie arkuszy i minimalny odpad przy ograniczeniu STOmin + ε.
+  Pole ε w minutach jest wspólne dla obliczeń, rankingu, drzewa, Ganttów,
+  Theory i eksportu. Zmiana ε unieważnia wcześniejsze wyniki.
+* Dodano oryginalny PDF do wspólnego folderu źródeł oraz przykład z tabeli 1.
+  Dla ε=0 odtwarzamy STO 80, 3 arkusze i odpad 120%; dla ε=10:
+  STO 90, 2 arkusze i odpad 20%. Odpad odnosi się do jednego arkusza, nie kg.
+* Wyniki przekraczające próg są jawnie oznaczane. Brak potwierdzenia minimum
+  STO blokuje ustalenie progu; przerwany drugi etap nie potwierdza optimum.
+  Robust pozostaje dostępny w celach STO i kosztów, a cel Odpad porównuje
+  sześć metod deterministycznych. Dotychczasowe dane i obliczenia kosztów
+  zachowano. Dołączono testy niezależnego przeglądu i kontrole okien programu.
+
 ## Unreleased - 2026-10-26
 
 * W oknie drzewa można przeciągać widok lewym przyciskiem myszy. Przesuwany

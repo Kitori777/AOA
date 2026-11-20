@@ -1,0 +1,5 @@
+zlecenie,produkt_id,ilosc_szt,czas_m1_min,termin_min,material,ksztalt,czas_przezbrojenia_m1_min,powierzchnia_arkusza_pct,koszt_opoznienia_na_min,dopuszczalne_opoznienie_min,odpad_kg,odpad_przezbrojenia_kg
+Z1,P1,1,8,14,STAL_1MM,A,3,45,2,0,0.5,0.8
+Z2,P2,1,5,20,STAL_1MM,B,4,35,5,2,0.4,0.6
+Z3,P3,1,10,28,STAL_1MM,A,2,55,1,0,0.8,1
+Z4,P4,1,6,34,STAL_1MM,B,3,25,3,3,0.3,0.7

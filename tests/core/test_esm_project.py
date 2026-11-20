@@ -78,11 +78,17 @@ def test_esm_rejects_algorithms_outside_engineering_mode() -> None:
         evaluate_esm_methods(jobs, ["MT", "GENETIC"])
 
 
-def test_esm_menu_contains_only_article_examples_and_the_main_file() -> None:
+def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     scenarios = list_esm_scenarios("data/esm")
 
-    assert len(scenarios) == 21
-    assert all(s.path.name == "esm_jobs.csv" or "article" in s.path.parts for s in scenarios)
+    assert len(scenarios) == 31
+    assert all(
+        s.path.name == "esm_jobs.csv"
+        or "article" in s.path.parts
+        or "two_stage" in s.path.parts
+        or "what_if" in s.path.parts
+        for s in scenarios
+    )
     assert len([s for s in scenarios if s.label.startswith("ART3 |")]) == 7
     assert len([s for s in scenarios if s.label.startswith("DYLEWSKI |")]) == 9
     assert len([s for s in scenarios if s.label.startswith("MPER 2017 |")]) == 4

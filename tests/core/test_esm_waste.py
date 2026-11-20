@@ -12,7 +12,6 @@ from AOA.core.esm_costs import objective_value
 from AOA.core.esm_project import build_mopt_solution_tree, evaluate_esm_methods
 from AOA.core.flowshop import FlowShopJob, evaluate_flowshop, flowshop_key, solve_flowshop
 from AOA.core.monte_carlo import MonteCarloConfig
-from AOA.core.optimization.models import Job
 
 
 def independent(order, stages):
@@ -126,23 +125,21 @@ def test_equal_waste_and_sto_are_broken_by_makespan():
 
 
 def test_waste_ranking_tree_and_scalar_input_share_the_same_criterion():
-    jobs = [
-        Job("A", 1, 1, material="a", changeover_waste_kg=10),
-        Job("B", 1, 2, material="b", changeover_waste_kg=10),
-        Job("C", 1, 3, material="a", changeover_waste_kg=10),
-    ]
+    from AOA.core.esm_project import load_esm_jobs
+
+    jobs = load_esm_jobs("data/esm/article/mper_2014_sheet_waste.csv")
     results = evaluate_esm_methods(
         jobs, ["MT", "MO", "MZO", "ECO_WASTE", "MOPT"], objective="waste"
     )
     assert [flowshop_key(r) for r in results] == sorted(flowshop_key(r) for r in results)
     eco = next(r for r in results if r["method"] == "ECO_WASTE")
-    assert eco["optimality_status"] == "OPTIMAL_CONFIRMED" and eco["waste_gap_kg"] == 0
+    assert eco["optimality_status"] == "OPTIMAL_CONFIRMED" and eco["sheet_waste_pct"] == 20
     mt = next(r for r in results if r["method"] == "MT")
-    assert mt["waste_gap_kg"] == 10 and mt["optimality_status"] == "GAP_TO_OPTIMUM"
+    assert mt["sheet_waste_pct"] == 120 and mt["optimality_status"] == "OUTSIDE_STO_LIMIT"
     tree = build_mopt_solution_tree(jobs, objective="waste")
-    assert "Odpad [kg]=10" in tree[0].details
-    assert any("Odpad [kg] prefiksu=" in n.details for n in tree if n.depth)
-    assert objective_value(eco) == 10
+    assert "Odpad [% arkusza]=20" in tree[0].details
+    assert any("Odpad [% arkusza] prefiksu=" in n.details for n in tree if n.depth)
+    assert objective_value(eco) == 20
     with pytest.raises(ValueError):
         build_mopt_solution_tree(
             jobs,

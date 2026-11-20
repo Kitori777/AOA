@@ -1,0 +1,6 @@
+[
+  {"id": "whatif_process", "file": "01_process/whatif_process.csv", "machines": 1, "jobs": 4, "description": "Autorski przykład procesu: różne kształty, przezbrojenia i odpad masowy."},
+  {"id": "whatif_recovery", "file": "02_recovery/whatif_recovery.csv", "machines": 2, "jobs": 5, "description": "Autorski przykład dostaw: brak X i jego późniejsze uzupełnienie przywraca Z3 do planu."},
+  {"id": "whatif_bottleneck", "file": "03_bottleneck/whatif_bottleneck.csv", "machines": 2, "jobs": 4, "description": "Autorski eksperyment: usprawnienie M1 nie zmienia końca, a usprawnienie M2 go skraca."},
+  {"id": "whatif_leaders", "file": "04_leaders/whatif_leaders.csv", "machines": 1, "jobs": 4, "description": "Autorski eksperyment: zmiana stawki Z1 odwraca ranking MT i MO."}
+]

@@ -68,6 +68,16 @@ ESM_TIME_MODES = {
 }
 
 ESM_SCENARIO_LABELS: dict[str, str] = {
+    "whatif_bottleneck.csv": "Co jeśli 3 | którą maszynę usprawnić? | 4 zlecenia, 2 maszyny",
+    "whatif_leaders.csv": "Co jeśli 4 | kiedy zmienia się lider? | 4 zlecenia, 1 maszyna",
+    "whatif_process.csv": "Co jeśli 1 | wydajność, przezbrojenia i straty | 4 zlecenia, 1 maszyna",
+    "whatif_recovery.csv": "Co jeśli 2 | dostawy i uzupełnienie braków | 5 zleceń, 2 maszyny",
+    "01_complete.csv": "Dwie kolejki 1 | komplet komponentów | 4 zlecenia, 1 maszyna",
+    "02_delivery.csv": "Dwie kolejki 2 | dostawa po 30 min | 3 zlecenia, 1 maszyna",
+    "03_missing.csv": "Dwie kolejki 3 | brak jednego komponentu | 5 zleceń, 2 maszyny",
+    "04_shared.csv": "Dwie kolejki 4 | wspólny zapas | 4 zlecenia, 2 maszyny",
+    "05_tradeoff.csv": "Dwie kolejki 5 | termin, koszt i arkusze | 4 zlecenia, 1 maszyna",
+    "mper_2014_sheet_waste.csv": "MPER 2014 | odpad arkuszy | ε=10 min | 2 arkusze, odpad 20%",
     "esm_jobs.csv": "START: esm_jobs.csv - jeden czas zlecenia",
     **{
         f"esm_paper_0{i}.csv": f"MPER 2017 | przykład {i} | 2 maszyny | minimum STO {sto} min"
@@ -124,10 +134,17 @@ def load_esm_jobs(path: str | Path) -> list[Job]:
     if not source.is_file():
         raise FileNotFoundError(f"Nie znaleziono pliku ESM: {source}")
     try:
-        frame = pd.read_csv(source, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+        content = source.read_bytes()
+        frame = pd.read_csv(
+            io.BytesIO(content), encoding="utf-8-sig", dtype=str, keep_default_na=False
+        )
     except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
         raise ValueError(f"Nie mozna odczytac pliku ESM: {exc}") from exc
-    return dataframe_to_esm_jobs(frame)
+    jobs = dataframe_to_esm_jobs(frame)
+    from AOA.core.engineering_components import load_component_case, prepare_component_queue
+
+    case = load_component_case(source, jobs, frame, content)
+    return list(prepare_component_queue(case).jobs) if case is not None else jobs
 
 
 def list_esm_scenarios(directory: str | Path) -> list[EsmScenario]:
@@ -216,7 +233,8 @@ def dataframe_to_esm_jobs(frame: pd.DataFrame) -> list[Job]:
             column in frame.columns
             for column in ("koszt_opoznienia_na_min", "dopuszczalne_opoznienie_min")
         )
-        job_type = FlowShopJob if machine_times or has_costs else Job
+        has_sheets = "powierzchnia_arkusza_pct" in frame.columns
+        job_type = FlowShopJob if machine_times or has_costs or has_sheets else Job
         jobs.append(
             job_type(
                 job_id=job_id,
@@ -240,6 +258,17 @@ def dataframe_to_esm_jobs(frame: pd.DataFrame) -> list[Job]:
                 machine_times=machine_times,
             )
         )
+        if has_sheets:
+            area = _positive_number(
+                row["powierzchnia_arkusza_pct"], row_number, "powierzchnia_arkusza_pct"
+            )
+            if area > 100:
+                raise ValueError(
+                    f"Wiersz {row_number}: powierzchnia zlecenia przekracza 100% arkusza."
+                )
+            sheet_job = jobs[-1]
+            assert isinstance(sheet_job, FlowShopJob)
+            jobs[-1] = replace(sheet_job, sheet_area_pct=area)
         if has_costs:
             assert isinstance(jobs[-1], FlowShopJob)
             jobs[-1] = replace(
@@ -275,6 +304,7 @@ def evaluate_esm_methods(
     max_states: int = 100_000,
     time_mode: str | None = None,
     objective: str = "sto",
+    epsilon_min: float = 10.0,
 ) -> list[dict]:
     if not jobs:
         raise ValueError("Brak zlecen do obliczen.")
@@ -283,7 +313,47 @@ def evaluate_esm_methods(
         raise ValueError("Tryb pracy inzynierskiej nie udostepnia metod: " + ", ".join(unknown))
     if not 1 <= n_machines <= ESM_MAX_MACHINES:
         raise ValueError(f"Tryb pracy inzynierskiej obsluguje od 1 do {ESM_MAX_MACHINES} maszyn.")
-    prepared = prepare_esm_flow_jobs(jobs, n_machines=n_machines, time_mode=time_mode)
+    from AOA.core.engineering_components import component_queue_state
+
+    queue = component_queue_state(jobs)
+    verified_gate = queue.verified
+    admitted = [job for job in jobs if not verified_gate or job.job_id in queue.admitted]
+    if verified_gate and not admitted:
+        validate_objective(objective)
+        if not selected_methods:
+            raise ValueError("Wybierz przynajmniej jedna metode.")
+        empty = {
+            "order": [],
+            "scheduled_order": [],
+            "steps": [],
+            "sto": 0.0,
+            "completion_total": 0.0,
+            "total_tardiness_cost": 0.0,
+            "total_waste_kg": 0.0,
+            "objective": objective,
+            "machine_count": n_machines,
+            "model": "flowshop",
+            "unscheduled_count": len(jobs),
+            "blocked_jobs": list(queue.blocked),
+            "optimality_status": "PARTIAL_PLAN",
+            "elapsed_s": 0.0,
+            "component_queue": list(queue.rows),
+            "component_verified": True,
+            "search_status": "Brak dopuszczonych zleceń; produkcja zablokowana.",
+            "admitted_optimality_status": "NO_ADMITTED_JOBS",
+        }
+        if objective == "waste":
+            empty.update(
+                waste_model="sheets",
+                sheet_waste_pct=0.0,
+                sheets_used=0,
+                minimum_sto_min=None,
+                epsilon_min=epsilon_min,
+                sto_limit_min=None,
+                within_sto_limit=False,
+            )
+        return [{**empty, "method": method} for method in dict.fromkeys(selected_methods)]
+    prepared = prepare_esm_flow_jobs(admitted, n_machines=n_machines, time_mode=time_mode)
     results = evaluate_flowshop_methods(
         prepared,
         selected_methods,
@@ -291,12 +361,42 @@ def evaluate_esm_methods(
         time_limit_s=time_limit_s,
         max_states=max_states,
         objective=objective,
+        epsilon_min=epsilon_min,
     )
     effective = esm_time_mode(jobs, n_machines, time_mode)
     for result in results:
         result["time_mode"] = effective
+        result["component_queue"] = list(queue.rows)
+        result["component_verified"] = verified_gate
+        if verified_gate:
+            result["admitted_optimality_status"] = result["optimality_status"]
+            result["blocked_jobs"] = list(queue.blocked)
+            result["unscheduled_count"] = len(queue.blocked)
+            if queue.blocked:
+                result["optimality_status"] = "PARTIAL_PLAN"
+                if "search_status" in result:
+                    result["search_status"] += "; tylko dopuszczone zlecenia, cały plan niepełny"
+        if (
+            all(getattr(job, "sheet_area_pct", None) is not None for job in prepared)
+            and result.get("waste_model") != "sheets"
+        ):
+            from AOA.core.sheet_waste import attach_sheet_usage
+
+            attach_sheet_usage(result, prepared)
         if "flowshop_solution" in result:
             result["flowshop_solution"].evaluation["time_mode"] = effective
+            if verified_gate:
+                result["flowshop_solution"].evaluation.update(
+                    component_queue=list(queue.rows),
+                    component_verified=True,
+                    unscheduled_count=len(queue.blocked),
+                    blocked_jobs=list(queue.blocked),
+                    admitted_optimality_status=result["admitted_optimality_status"],
+                )
+                if queue.blocked:
+                    result["flowshop_solution"].evaluation["search_status"] = result.get(
+                        "search_status", "plan niepełny"
+                    )
     return results
 
 
@@ -366,6 +466,7 @@ def evaluate_flowshop_methods(
     time_limit_s: float = 10.0,
     max_states: int = 100_000,
     objective: str = "sto",
+    epsilon_min: float = 10.0,
 ) -> list[dict]:
     validate_flowshop(jobs, n_machines)
     validate_objective(objective)
@@ -373,6 +474,17 @@ def evaluate_flowshop_methods(
         raise ValueError("Wybierz przynajmniej jedna metode.")
     if unsupported := [m for m in selected_methods if m not in FLOW_METHODS]:
         raise ValueError("Nieznane metody przeplywu: " + ", ".join(unsupported))
+    if objective == "waste":
+        from AOA.core.sheet_epsilon import evaluate_sheet_methods
+
+        return evaluate_sheet_methods(
+            jobs,
+            selected_methods,
+            n_machines=n_machines,
+            epsilon_min=epsilon_min,
+            time_limit_s=time_limit_s,
+            max_states=max_states,
+        )
     results = []
     solved = None
     for method in dict.fromkeys(selected_methods):
@@ -513,6 +625,16 @@ def build_mopt_solution_tree(
 
     criterion = objective or (solution.evaluation.get("objective", "sto") if solution else "sto")
     validate_objective(criterion)
+    if (
+        criterion == "waste"
+        and solution is None
+        and any(getattr(j, "sheet_area_pct", None) is not None for j in jobs)
+    ):
+        from AOA.core.sheet_epsilon import evaluate_sheet_methods
+
+        prepared = prepare_esm_flow_jobs(jobs, n_machines=n_machines)
+        result = evaluate_sheet_methods(prepared, ["MOPT"], n_machines=n_machines)[0]
+        return _flowshop_tree(prepared, result["flowshop_solution"], max_nodes=max_nodes)
     if solution is not None and tuple(jobs) != solution.source_jobs:
         jobs = prepare_esm_flow_jobs(
             jobs, n_machines=n_machines, time_mode=solution.evaluation.get("time_mode")
@@ -704,6 +826,9 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
     metric = {"sto": "STO [min]", "cost": "Koszt [j.p.]", "waste": "Odpad [kg]"}[
         solved.evaluation.get("objective", "sto")
     ]
+    sheets = solved.evaluation.get("waste_model") == "sheets"
+    if sheets:
+        metric = "Odpad [% arkusza]"
     scheduled_count = len(solved.evaluation["scheduled_order"])
     if max_nodes < scheduled_count + 1:
         raise ValueError("Limit wezlow musi pomiescic pelna najlepsza sciezke.")
@@ -751,6 +876,11 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
                 f"Stany={solved.visited}; odciete={solved.pruned}\n"
                 f"Widok {len(ordered)} wezlow; zapis sladu {len(trace)}"
             )
+            if sheets:
+                details += (
+                    f"\nSTOmin={solved.evaluation['minimum_sto_min']:g}; ε={solved.evaluation['epsilon_min']:g} min"
+                    f"\nSTO ≤ {solved.evaluation['sto_limit_min']:g}; arkusze={solved.evaluation['sheets_used']}"
+                )
         else:
             reason = {
                 "pruned": "odciecie: dolna granica",
@@ -759,9 +889,13 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
                 "improved": "poprawiono wynik",
                 "best": "najlepsza sciezka",
             }[state["status"]]
+            if sheets and state["status"] == "pruned":
+                reason = "odciecie: " + state.get("cut_reason", "dolna granica odpadu")
             if state.get("origin") == "incumbent":
                 reason += " (rozwiazanie poczatkowe)"
             details = f"{metric} prefiksu={state.get('objective_value', state['sto']):g}; LB={state['bound']:g}\n{availability}\n{reason}"
+            if sheets:
+                details += f"\nSTO={state['sto']:g}; arkusze={state.get('sheets', 0)}; rezerwa={state.get('reserve', 0):g}%"
             if len(path) == scheduled_count:
                 details += "\nkolejnosc: " + " -> ".join(jobs[i].job_id for i in path)
         nodes.append(

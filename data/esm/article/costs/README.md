@@ -1,5 +1,7 @@
 # Przykłady kosztów uporządkowane według artykułu
 
+Oryginalne dokumenty i opis ich zastosowania: [folder sources](../sources/README.md).
+
 Każdy CSV zawiera dane jednego wariantu W. Nazwa wskazuje artykuł, przykład, wariant i sprawdzone minimum kosztu. Dane liczbowe zachowano bez zmian.
 
 ## ART3 — jedna maszyna

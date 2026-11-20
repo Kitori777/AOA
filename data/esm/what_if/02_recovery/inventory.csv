@@ -1,0 +1,4 @@
+lot_id,component_sku,quantity,available_at_min
+NOW,KIT,3,0
+DELIVERY,KIT,2,20
+MISSING_X,X,0,15

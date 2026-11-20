@@ -198,7 +198,14 @@ class TheoryPage(ctk.CTkFrame):
         self.animation.set_example_values(self.example_values)
 
     def show_esm_comparison(
-        self, path=None, machines=3, time_mode=None, *, objective=None, penalties=None
+        self,
+        path=None,
+        machines=3,
+        time_mode=None,
+        *,
+        objective=None,
+        penalties=None,
+        epsilon_min=10.0,
     ) -> None:
         from AOA.core.esm_costs import job_penalty
 
@@ -211,12 +218,18 @@ class TheoryPage(ctk.CTkFrame):
                 machines = int(engineering.machine_var.get())
                 time_mode = engineering.time_mode_code()
                 objective = engineering.objective_code()
+                epsilon_min = engineering.epsilon_value()
                 penalties = {job.job_id: job_penalty(job) for job in engineering.jobs}
         if self.esm_comparison is None:
             self.esm_comparison = EsmGanttComparison(self.body)
         if path is not None:
             self.esm_comparison.set_context(
-                path, machines, time_mode, objective=objective, penalties=penalties
+                path,
+                machines,
+                time_mode,
+                objective=objective,
+                penalties=penalties,
+                epsilon_min=epsilon_min,
             )
         self.animation.grid_remove()
         self.learning_details.grid_remove()

@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 
 from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import ESM_TIME_MODES
+from AOA.core.sheet_waste import waste_description
 
 METHOD_LABELS = {
     "MT": "MT / EDD",
@@ -23,6 +24,7 @@ METHOD_LABELS = {
 }
 
 PROOF_LABELS = {
+    "OUTSIDE_STO_LIMIT": "poza dopuszczalnym limitem STO + ε",
     "OPTIMAL_CONFIRMED": "optimum potwierdzone",
     "GAP_TO_OPTIMUM": "wynik gorszy od potwierdzonego optimum",
     "BEST_KNOWN": "najlepszy znany wynik; optimum niepotwierdzone",
@@ -40,6 +42,8 @@ class EngineeringContext:
     source_sha256: str
     objective: str = "sto"
     cost_parameters_json: str = "{}"
+    epsilon_min: float = 10.0
+    source_files_json: str = "{}"
 
 
 def _context_row(context: EngineeringContext) -> dict:
@@ -50,6 +54,8 @@ def _context_row(context: EngineeringContext) -> dict:
         "interpretacja_czasu": context.time_mode,
         "kryterium": context.objective,
         "parametry_kosztow_json": context.cost_parameters_json,
+        "epsilon_min": context.epsilon_min if context.objective == "waste" else "",
+        "sha256_zamowien_bom_magazynu_json": context.source_files_json,
     }
 
 
@@ -74,9 +80,17 @@ def comparison_rows(results: list[dict], context: EngineeringContext) -> list[di
                 "koszt_opoznien_jp": result.get("total_tardiness_cost", ""),
                 "koniec_min": result["completion_total"],
                 "odpad_kg": result.get("total_waste_kg", 0),
+                "odpad_arkuszy_pct": result.get("sheet_waste_pct", ""),
+                "strata_procesu_arkuszy_pct": result.get("sheet_process_loss_pct", ""),
+                "niewykorzystana_powierzchnia_pct": result.get("sheet_unused_pct", ""),
+                "liczba_arkuszy": result.get("sheets_used", ""),
+                "minimum_sto_min": result.get("minimum_sto_min", ""),
+                "limit_sto_min": result.get("sto_limit_min", ""),
+                "w_limicie_sto": result.get("within_sto_limit", ""),
                 "czas_obliczen_s": result.get("elapsed_s", ""),
                 "status_optimum": result.get("optimality_status", ""),
                 "opis_statusu": PROOF_LABELS.get(result.get("optimality_status", ""), "brak oceny"),
+                "status_dopuszczonej_czesci": result.get("admitted_optimality_status", ""),
                 "powod_zatrzymania_mopt": result.get("search_stop_reason", ""),
                 "niezaplanowane_zlecenia": result.get("unscheduled_count", 0),
                 "zablokowane_zlecenia": " -> ".join(result.get("blocked_jobs", [])),
@@ -95,7 +109,20 @@ def comparison_rows(results: list[dict], context: EngineeringContext) -> list[di
 def operation_rows(results: list[dict], context: EngineeringContext) -> list[dict]:
     rows = []
     for result in results:
-        for step in result["steps"]:
+        recorded = {s["job_id"] for s in result["steps"]}
+        steps = [
+            *result["steps"],
+            *(
+                {
+                    "job_id": r["job_id"],
+                    "scheduled": False,
+                    "unscheduled_reason": r["missing_components"] or "Brak kompletu komponentów.",
+                }
+                for r in result.get("component_queue", [])
+                if r["status"] == "UNSCHEDULABLE" and r["job_id"] not in recorded
+            ),
+        ]
+        for step in steps:
             scheduled = step.get("scheduled", True)
             rows.append(
                 {
@@ -120,6 +147,11 @@ def operation_rows(results: list[dict], context: EngineeringContext) -> list[dic
                     if scheduled
                     else "",
                     "odpad_kg": step.get("waste_kg", "") if scheduled else "",
+                    "numer_arkusza": step.get("sheet_number", ""),
+                    "powierzchnia_arkusza_pct": step.get("sheet_area_pct", ""),
+                    "strata_procesu_arkusza_pct": step.get("sheet_loss_pct", ""),
+                    "rezerwa_arkusza_pct": step.get("sheet_reserve_pct", ""),
+                    "odpad_arkusza_pct": step.get("sheet_discarded_pct", ""),
                 }
             )
     return rows
@@ -140,8 +172,14 @@ def format_result_description(result: dict, context: EngineeringContext) -> str:
         ),
         f"Kolejność: {' -> '.join(result['order'])}.",
         f"STO: {result['sto']:g} min; koniec produkcji: {result['completion_total']:g} min; "
-        f"odpad: {result.get('total_waste_kg', 0):g} kg.",
+        f"{waste_description(result)}.",
     ]
+    if result.get("waste_model") == "sheets" and result.get("minimum_sto_min") is not None:
+        lines.append(
+            f"STOmin={result['minimum_sto_min']:g} min; ε={result['epsilon_min']:g} min; "
+            f"limit STO={result['sto_limit_min']:g} min; "
+            + ("wynik w limicie." if result["within_sto_limit"] else "WYNIK POZA LIMITEM.")
+        )
     if "elapsed_s" in result:
         lines.append(f"Czas obliczeń: {result['elapsed_s']:.3f} s.")
     if result.get("search_stop_reason"):
@@ -167,11 +205,33 @@ def format_result_description(result: dict, context: EngineeringContext) -> str:
     return "\n".join(lines)
 
 
+def component_rows(results: list[dict], context: EngineeringContext) -> list[dict]:
+    return (
+        [
+            {
+                **_context_row(context),
+                "zlecenie": r["job_id"],
+                "produkt": r["product_id"],
+                "ilosc": r["quantity"],
+                "status_komponentow": r["status"],
+                "gotowe_od_min": r["ready_min"],
+                "braki": r["missing_components"],
+                "rezerwacje_json": json.dumps(r["reservations"], ensure_ascii=False),
+                "zweryfikowano_bom": r["verified"],
+            }
+            for r in results[0].get("component_queue", [])
+        ]
+        if results
+        else []
+    )
+
+
 def write_csv(path: str | Path, rows: list[dict], *, source_path: str) -> Path:
     """Write an Excel-friendly CSV atomically, preserving any previous file on failure."""
     target = Path(path).resolve()
-    if target == Path(source_path).resolve():
-        raise ValueError("Eksport nie może zastąpić źródłowego CSV.")
+    source = Path(source_path).resolve()
+    if target in {source, source.with_name("bom.csv"), source.with_name("inventory.csv")}:
+        raise ValueError("Eksport nie może zastąpić źródłowego CSV (zamówienia, BOM lub magazyn).")
     if not rows:
         raise ValueError("Brak wyników do zapisania.")
     temporary = None

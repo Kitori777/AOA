@@ -1,0 +1,42 @@
+[
+  {
+    "id": "01_complete",
+    "file": "01_complete/01_complete.csv",
+    "machines": 1,
+    "jobs": 4,
+    "description": "Wszystkie komponenty dostępne; czasy i powierzchnie MPER 2014.",
+    "synthetic_components": true
+  },
+  {
+    "id": "02_delivery",
+    "file": "02_delivery/02_delivery.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Z2 czeka na dostawę do 30 min; pozostałe zlecenia mogą pracować.",
+    "synthetic_components": true
+  },
+  {
+    "id": "03_missing",
+    "file": "03_missing/03_missing.csv",
+    "machines": 2,
+    "jobs": 5,
+    "description": "Z3 nie ma elementu X; jego częściowa rezerwacja nie blokuje innych.",
+    "synthetic_components": true
+  },
+  {
+    "id": "04_shared",
+    "file": "04_shared/04_shared.csv",
+    "machines": 2,
+    "jobs": 4,
+    "description": "Wspólny zapas: teraz 2 szt., dostawa 3 szt. w 20 min; Z4 pozostaje bez kompletu.",
+    "synthetic_components": true
+  },
+  {
+    "id": "05_tradeoff",
+    "file": "05_tradeoff/05_tradeoff.csv",
+    "machines": 1,
+    "jobs": 4,
+    "description": "Czasy ART3/ESM, powierzchnie MPER 2014, wariant stawek ART3 W5; autorska synteza.",
+    "synthetic_components": true
+  }
+]

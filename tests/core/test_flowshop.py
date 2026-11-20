@@ -3,7 +3,6 @@ from __future__ import annotations
 import random
 from dataclasses import replace
 from itertools import permutations
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -149,7 +148,10 @@ def test_tree_refuses_a_cached_solution_for_different_input():
 
 
 def test_every_bundled_flow_file_runs_all_four_methods():
-    for path in Path("data/esm").rglob("*.csv"):
+    from AOA.core.esm_project import list_esm_scenarios
+
+    for scenario in list_esm_scenarios("data/esm"):
+        path = scenario.path
         jobs = load_esm_jobs(path)
         if not jobs[0].machine_times:
             continue

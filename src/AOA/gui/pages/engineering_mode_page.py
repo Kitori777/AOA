@@ -12,6 +12,11 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 
 from AOA.config import BASE_DIR, DATA_DIR
+from AOA.core.engineering_components import (
+    component_queue_state,
+    component_sources_json,
+    component_status_label,
+)
 from AOA.core.esm_costs import (
     OBJECTIVES,
     DelayPenalty,
@@ -33,12 +38,14 @@ from AOA.core.esm_project import (
 )
 from AOA.core.flowshop import FLOW_METHODS
 from AOA.core.optimization.models import Job
+from AOA.core.sheet_waste import waste_description
 from AOA.gui.engineering_charts import build_mopt_tree_figure
 from AOA.gui.engineering_cost_editor import EngineeringCostEditor
 from AOA.gui.engineering_exports import (
     METHOD_LABELS,
     EngineeringContext,
     comparison_rows,
+    component_rows,
     format_result_description,
     operation_rows,
     write_csv,
@@ -52,7 +59,7 @@ METHOD_HELP = {
     "MO": "Najpierw zlecenia z najkrótszym czasem obróbki.",
     "MZO": "Najpierw zlecenia z najdłuższym czasem obróbki.",
     "MOPT": "Szuka minimum wybranego celu. Wynik pokazuje, czy optimum zostało potwierdzone.",
-    "ECO_WASTE": "Ogranicza zmiany materiału i kształtu. Wybierz cel Odpad, aby kg miały pierwszeństwo.",
+    "ECO_WASTE": "W celu Odpad poprawia wykorzystanie arkuszy przy limicie STOmin + ε.",
     "COMPONENT_READY_EDD": "Uwzględnia gotowość komponentów i terminy. Bez kompletu komponentów zlecenie nie ruszy.",
     "ROBUST_MC": "Ocenia kolejności w 1000 symulacji awarii. Kolejne 1000 niezależnie sprawdza wynik.",
 }
@@ -75,7 +82,9 @@ class EngineeringModePage(ctk.CTkFrame):
         self.machine_var = ctk.StringVar(value="3")
         self.time_mode_var = ctk.StringVar(value=ESM_TIME_MODES["total"])
         self.objective_var = ctk.StringVar(value=OBJECTIVES["sto"])
+        self.epsilon_var = ctk.StringVar(value="10")
         self.cost_editor: EngineeringCostEditor | None = None
+        self.whatif_window = None
         self.model_var = ctk.StringVar(value="Model: przeplyw M1 -> M2 -> M3")
         self.status_var = ctk.StringVar(value="Gotowe. Wczytaj przyklad ESM i uruchom obliczenia.")
         self.context_var = ctk.StringVar(value="Dane nie zostały jeszcze wczytane.")
@@ -95,6 +104,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self._generation = 0
         self._loaded_path: str | None = None
         self._loaded_sha256 = ""
+        self._loaded_sources_json = "{}"
         self._source_dirty = False
         self._result_context: EngineeringContext | None = None
         self._run_context: EngineeringContext | None = None
@@ -195,7 +205,7 @@ class EngineeringModePage(ctk.CTkFrame):
         )
         self.input_tree = ttk.Treeview(
             card,
-            columns=("job", "processing", "deadline", "ready", "material", "rate", "grace"),
+            columns=("job", "processing", "deadline", "ready", "material", "rate", "grace", "area"),
             show="headings",
             height=10,
             style="Esm.Treeview",
@@ -208,6 +218,7 @@ class EngineeringModePage(ctk.CTkFrame):
             ("material", "Material / ksztalt", 180),
             ("rate", "Stawka [j.p./min]", 130),
             ("grace", "Tolerancja [min]", 130),
+            ("area", "Powierzchnia [% arkusza]", 180),
         ):
             self.input_tree.heading(name, text=title)
             self.input_tree.column(name, width=width, anchor="center", stretch=True)
@@ -220,6 +231,38 @@ class EngineeringModePage(ctk.CTkFrame):
             wraplength=1000,
             text_color="#8ddbd1",
         ).grid(row=5, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 12))
+        self.component_status_var = ctk.StringVar(value="Pierwsza kolejka — komponenty")
+        ctk.CTkLabel(
+            card,
+            textvariable=self.component_status_var,
+            font=("Segoe UI", 14, "bold"),
+            wraplength=1100,
+            justify="left",
+        ).grid(row=6, column=0, columnspan=3, sticky="w", padx=14, pady=8)
+        self.component_tree = ttk.Treeview(
+            card,
+            columns=("job", "product", "quantity", "status", "ready", "missing", "reservations"),
+            show="headings",
+            height=5,
+            style="Esm.Treeview",
+        )
+        for key, label, width in [
+            ("job", "Zlecenie", 85),
+            ("product", "Produkt", 85),
+            ("quantity", "Ilość", 65),
+            ("status", "Komponenty", 160),
+            ("ready", "Gotowe od [min]", 120),
+            ("missing", "Braki", 160),
+            ("reservations", "Rezerwacje partii", 300),
+        ]:
+            self.component_tree.heading(key, text=label)
+            self.component_tree.column(
+                key, width=width, anchor="center", stretch=key == "reservations"
+            )
+        self.component_tree.grid(row=7, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 8))
+        scroll = ttk.Scrollbar(card, orient="horizontal", command=self.component_tree.xview)
+        self.component_tree.configure(xscrollcommand=scroll.set)
+        scroll.grid(row=8, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 8))
 
     def _build_methods(self) -> None:
         card = ctk.CTkFrame(self.page, corner_radius=14, fg_color=COLORS["surface"])
@@ -239,6 +282,8 @@ class EngineeringModePage(ctk.CTkFrame):
             on_objective=self._objective_changed,
             on_costs=self.show_cost_editor,
             on_preset=self.select_method_preset,
+            epsilon_var=self.epsilon_var,
+            on_epsilon=self._epsilon_changed,
         )
         self.settings_panel.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 10))
         # Keep existing loading, editor and preset entry points on the page.
@@ -392,13 +437,56 @@ class EngineeringModePage(ctk.CTkFrame):
         )
         self.gantt_button.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 14))
 
+        self.whatif_button = ctk.CTkButton(
+            card,
+            text="CO JEŚLI I DLACZEGO — TERMINY, KOSZTY, DOSTAWY I ODPAD",
+            command=self.show_scenarios,
+            height=42,
+            fg_color="#0f766e",
+            hover_color="#115e59",
+        )
+        self.whatif_button.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 14))
+
+    def show_scenarios(self) -> None:
+        from AOA.core.engineering_scenarios import load_scenario_component_case
+        from AOA.gui.engineering_scenarios import EngineeringScenariosWindow
+
+        if self.whatif_window is not None and self.whatif_window.winfo_exists():
+            self.status_var.set(
+                "Okno co jeśli zachowuje kopię danych z chwili otwarcia. Zamknij je i otwórz ponownie, aby pobrać nowe dane."
+            )
+            self.whatif_window.lift()
+            self.whatif_window.focus_force()
+            return
+        if not self._source_ready():
+            return
+        try:
+            case = load_scenario_component_case(self.path_var.get(), self.jobs)
+            if component_sources_json(self.path_var.get()) != self._loaded_sources_json:
+                self._source_path_changed()
+                raise ValueError(
+                    "Źródła zmieniły się podczas otwierania analizy co jeśli. Wczytaj dane ponownie."
+                )
+            self.whatif_window = EngineeringScenariosWindow(
+                self,
+                list(self.jobs),
+                n_machines=int(self.machine_var.get()),
+                time_mode=self.time_mode_code(),
+                objective=self.objective_code(),
+                epsilon_min=self.epsilon_value(),
+                component_case=case,
+                source_label=Path(self.path_var.get()).name,
+            )
+        except (OSError, ValueError) as exc:
+            self.status_var.set(f"Nie otwarto analizy co jeśli: {exc}")
+
     def _build_results(self) -> None:
         card = ctk.CTkFrame(self.page, corner_radius=14, fg_color=COLORS["surface"])
         card.grid(row=4, column=0, sticky="ew", padx=18, pady=(7, 16))
         card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text="4. Wyniki", font=("Segoe UI", 16, "bold")).grid(
-            row=0, column=0, sticky="w", padx=14, pady=(12, 6)
-        )
+        ctk.CTkLabel(
+            card, text="4. Druga kolejka — plan produkcji i wyniki", font=("Segoe UI", 16, "bold")
+        ).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 6))
         self.result_tree = ttk.Treeview(
             card,
             columns=(
@@ -471,6 +559,33 @@ class EngineeringModePage(ctk.CTkFrame):
             text_color="#8ddbd1",
             anchor="w",
         ).grid(row=5, column=0, sticky="ew", padx=14, pady=(6, 12))
+        button = ctk.CTkButton(
+            actions,
+            text="Zapisz kolejkę komponentów CSV",
+            command=lambda: self.export_results("components"),
+            state="disabled",
+        )
+        button.grid(row=1, column=0, columnspan=3, sticky="ew", padx=4, pady=4)
+        self.export_buttons.append(button)
+        self.production_tree = ttk.Treeview(
+            card,
+            columns=("job", "machine", "ready", "start", "end", "late", "cost"),
+            show="headings",
+            height=6,
+            style="Esm.Treeview",
+        )
+        for key, label in [
+            ("job", "Zlecenie"),
+            ("machine", "Maszyna"),
+            ("ready", "Komplet od [min]"),
+            ("start", "Start [min]"),
+            ("end", "Koniec [min]"),
+            ("late", "Opóźnienie [min]"),
+            ("cost", "Kara [j.p.]"),
+        ]:
+            self.production_tree.heading(key, text=label)
+            self.production_tree.column(key, width=140, anchor="center")
+        self.production_tree.grid(row=6, column=0, sticky="ew", padx=14, pady=(0, 12))
 
     def choose_file(self) -> None:
         selected = filedialog.askopenfilename(
@@ -502,9 +617,11 @@ class EngineeringModePage(ctk.CTkFrame):
         self.jobs = []
         self._loaded_path = None
         self._loaded_sha256 = ""
+        self._loaded_sources_json = "{}"
         self.settings_panel.refresh([])
         self._clear_results()
         self._replace_rows(self.input_tree, [])
+        self._replace_rows(self.component_tree, [])
         self.model_var.set("Dane wymagają ponownego wczytania.")
         self.context_var.set("Zmieniono ścieżkę. Kliknij Wczytaj, aby użyć nowego pliku.")
         self.status_var.set("Zmieniono ścieżkę — najpierw wczytaj dane.")
@@ -515,6 +632,12 @@ class EngineeringModePage(ctk.CTkFrame):
             return False
         if not self.jobs:
             self.load_selected_data()
+        if self.jobs and self._loaded_sources_json != component_sources_json(self.path_var.get()):
+            self._source_path_changed()
+            self.status_var.set(
+                "Zamówienia, BOM lub magazyn zmieniły się. Kliknij Wczytaj, aby przeliczyć rezerwacje."
+            )
+            return False
         return bool(self.jobs)
 
     def select_method_preset(self, name: str) -> None:
@@ -537,21 +660,35 @@ class EngineeringModePage(ctk.CTkFrame):
         try:
             source = Path(self.path_var.get()).resolve()
             source_bytes = source.read_bytes()
+            source_files = component_sources_json(source)
             jobs = load_esm_jobs(source)
-            if source.read_bytes() != source_bytes:
-                raise ValueError("Plik zmienił się podczas wczytywania. Wczytaj go ponownie.")
+            if (
+                source.read_bytes() != source_bytes
+                or component_sources_json(source) != source_files
+            ):
+                raise ValueError(
+                    "Zamówienia, BOM lub magazyn zmieniły się podczas wczytywania. Wczytaj ponownie."
+                )
             self._generation += 1
             self.jobs = jobs
             self._loaded_path = str(source)
             self._loaded_sha256 = sha256(source_bytes).hexdigest()
+            self._loaded_sources_json = source_files
             self._source_dirty = False
-            self.objective_var.set(OBJECTIVES["cost" if esm_csv_has_costs(source_bytes) else "sto"])
+            sheet_data = all(getattr(job, "sheet_area_pct", None) is not None for job in jobs)
+            self.objective_var.set(
+                OBJECTIVES[
+                    "waste" if sheet_data else "cost" if esm_csv_has_costs(source_bytes) else "sto"
+                ]
+            )
+            if sheet_data:
+                self.epsilon_var.set("10")
             self._clear_results()
             flow = bool(jobs[0].machine_times)
             stages = len(jobs[0].machine_times)
             if flow:
                 self.machine_var.set(str(stages))
-            elif esm_csv_has_costs(source_bytes):
+            elif esm_csv_has_costs(source_bytes) or sheet_data:
                 self.machine_var.set("1")
             self.time_mode_var.set(ESM_TIME_MODES[time_mode or ("file" if flow else "total")])
             self.time_mode_menu.configure(
@@ -567,7 +704,9 @@ class EngineeringModePage(ctk.CTkFrame):
                 "processing", text="Czasy M1 / M2 / ... [min]" if flow else "Czas obrobki [min]"
             )
             for method, checkbox in self.method_checkboxes.items():
-                enabled = not flow or method in FLOW_METHODS
+                enabled = (not flow or method in FLOW_METHODS) and not (
+                    sheet_data and method == "ROBUST_MC"
+                )
                 checkbox.configure(state="normal" if enabled else "disabled")
                 if not enabled:
                     self.method_vars[method].set(False)
@@ -586,11 +725,42 @@ class EngineeringModePage(ctk.CTkFrame):
                         " / ".join(filter(None, (job.material, job.shape))) or "-",
                         f"{job_penalty(job).rate_per_min:g}",
                         f"{job_penalty(job).grace_min:g}",
+                        f"{getattr(job, 'sheet_area_pct', 0):g}"
+                        if getattr(job, "sheet_area_pct", None) is not None
+                        else "-",
                     )
                     for job in self.jobs
                 ],
             )
             self._replace_rows(self.result_tree, [])
+            self.result_tree.heading(
+                "waste", text="Odpad [% / ark.]" if sheet_data else "Odpad [kg]"
+            )
+            queue = component_queue_state(self.jobs)
+            self.component_status_var.set(
+                (
+                    "Pierwsza kolejka — sprawdzono BOM i magazyn. "
+                    if queue.verified
+                    else "Pierwsza kolejka — dostępność zadeklarowana w CSV, bez weryfikacji BOM. "
+                )
+                + f"Dopuszczone: {len(queue.admitted)}, zablokowane: {len(queue.blocked)}."
+            )
+            self._replace_rows(
+                self.component_tree,
+                [
+                    (
+                        r["job_id"],
+                        r["product_id"] or "—",
+                        f"{r['quantity']:g}",
+                        component_status_label(r["status"]),
+                        f"{r['ready_min']:g}" if r["ready_min"] is not None else "—",
+                        r["missing_components"] or "—",
+                        "; ".join(f"{a['lot_id']}: {a['quantity']:g}" for a in r["reservations"])
+                        or "—",
+                    )
+                    for r in queue.rows
+                ],
+            )
             self.status_var.set(f"Wczytano {len(self.jobs)} zlecen. Mozesz uruchomic obliczenia.")
         except Exception as exc:
             self._generation += 1
@@ -600,6 +770,7 @@ class EngineeringModePage(ctk.CTkFrame):
             self._source_dirty = True
             self._clear_results()
             self._replace_rows(self.input_tree, [])
+            self._replace_rows(self.component_tree, [])
             self.context_var.set(
                 "Brak poprawnie wczytanych danych. Popraw ścieżkę i kliknij Wczytaj."
             )
@@ -613,6 +784,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self.result_by_iid = {}
         self.analysis_warnings = []
         self._replace_rows(self.result_tree, [])
+        self._replace_rows(self.production_tree, [])
         self._set_summary(
             "Wczytaj dane i uruchom porownanie. Wynik dotyczy wybranej liczby maszyn."
         )
@@ -642,7 +814,12 @@ class EngineeringModePage(ctk.CTkFrame):
             or int(self.machine_var.get()) != context.machine_count
             or self.time_mode_code() != context.time_mode
             or self.objective_code() != context.objective
+            or (context.objective == "waste" and self.epsilon_value() != context.epsilon_min)
             or json.loads(context.cost_parameters_json) != cost_parameters(self.jobs)
+            or (
+                context.source_files_json != "{}"
+                and context.source_files_json != component_sources_json(context.source_path)
+            )
         ):
             raise ValueError("Wyniki dotyczą poprzednich ustawień. Wczytaj dane i oblicz ponownie.")
         return context
@@ -650,10 +827,16 @@ class EngineeringModePage(ctk.CTkFrame):
     def export_results(self, kind: str) -> None:
         try:
             context = self._current_result_context()
-            rows = (comparison_rows if kind == "comparison" else operation_rows)(
-                self.results, context
-            )
-            suffix = "porownanie" if kind == "comparison" else "operacje"
+            rows = {
+                "comparison": comparison_rows,
+                "operations": operation_rows,
+                "components": component_rows,
+            }[kind](self.results, context)
+            suffix = {
+                "comparison": "porownanie",
+                "operations": "operacje",
+                "components": "komponenty",
+            }[kind]
             initial_dir = BASE_DIR / "output"
             selected = filedialog.asksaveasfilename(
                 parent=self,
@@ -697,8 +880,15 @@ class EngineeringModePage(ctk.CTkFrame):
                 raise ValueError("Wybierz przynajmniej jedna metode.")
             self._clear_results()
             generation = self._generation
-            prepared = prepare_esm_flow_jobs(
-                self.jobs, n_machines=int(self.machine_var.get()), time_mode=self.time_mode_code()
+            warning_jobs = [j for j in self.jobs if j.stock_status != "UNSCHEDULABLE"]
+            prepared = (
+                prepare_esm_flow_jobs(
+                    warning_jobs,
+                    n_machines=int(self.machine_var.get()),
+                    time_mode=self.time_mode_code(),
+                )
+                if warning_jobs
+                else []
             )
             self.analysis_warnings = esm_method_warnings(prepared, selected)
             self._run_context = EngineeringContext(
@@ -706,7 +896,9 @@ class EngineeringModePage(ctk.CTkFrame):
                 machine_count=int(self.machine_var.get()),
                 time_mode=self.time_mode_code(),
                 source_sha256=self._loaded_sha256,
+                source_files_json=self._loaded_sources_json,
                 objective=self.objective_code(),
+                epsilon_min=self.epsilon_value(),
                 cost_parameters_json=json.dumps(
                     cost_parameters(self.jobs), ensure_ascii=False, sort_keys=True
                 ),
@@ -718,6 +910,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 n_machines=int(self.machine_var.get()),
                 time_mode=self.time_mode_code(),
                 objective=self.objective_code(),
+                epsilon_min=self.epsilon_value(),
             )
             self.status_var.set(
                 "Obliczanie w tle... MOpt: do 10 s / 100 000 stanow. Okno pozostaje aktywne."
@@ -746,6 +939,20 @@ class EngineeringModePage(ctk.CTkFrame):
             self.status_var.set("Pominieto poprzedni wynik po zmianie danych lub liczby maszyn.")
             return
         try:
+            files_changed = (
+                self._run_context is not None
+                and self._run_context.source_files_json
+                != component_sources_json(self.path_var.get())
+            )
+        except OSError:
+            files_changed = True
+        if files_changed:
+            self._source_path_changed()
+            self.status_var.set(
+                "Pominieto wynik po zmianie zamówień, BOM lub magazynu. Wczytaj ponownie."
+            )
+            return
+        try:
             self.results = future.result()
             self._result_context = self._run_context
             for index, result in enumerate(self.results, start=1):
@@ -760,7 +967,11 @@ class EngineeringModePage(ctk.CTkFrame):
                         f"{result['sto']:g}",
                         f"{result['total_tardiness_cost']:.2f}",
                         f"{result['completion_total']:g}",
-                        f"{result.get('total_waste_kg', 0):.2f}",
+                        (
+                            f"{result['sheet_waste_pct']:g}% / {result['sheets_used']} ark."
+                            if "sheet_waste_pct" in result
+                            else f"{result.get('total_waste_kg', 0):.2f}"
+                        ),
                         f"{risk['p90_makespan_min']:.2f}" if risk.get("available") else "-",
                         f"{risk['p90_tardiness_cost']:.2f}"
                         if risk.get("available") and "p90_tardiness_cost" in risk
@@ -772,6 +983,7 @@ class EngineeringModePage(ctk.CTkFrame):
                             "BEST_KNOWN": "niepotwierdzone",
                             "CANDIDATE": "kandydat",
                             "PARTIAL_PLAN": "plan niepelny",
+                            "OUTSIDE_STO_LIMIT": "poza limitem STO",
                             "RISK_ASSESSED": "ocena ryzyka",
                         }.get(result.get("optimality_status", ""), "-"),
                     ),
@@ -800,6 +1012,10 @@ class EngineeringModePage(ctk.CTkFrame):
             if mopt is None:
                 self.run_analysis(then=self.show_mopt_tree, require_mopt=True)
                 return
+            if "flowshop_solution" not in mopt:
+                raise ValueError(
+                    "Brak dopuszczonych zleceń — uzupełnij komponenty przed budową drzewa."
+                )
             solution = mopt["flowshop_solution"]
             nodes = build_mopt_solution_tree(
                 list(solution.source_jobs),
@@ -811,7 +1027,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 "Drzewo MOpt - przeplyw",
                 build_mopt_tree_figure(nodes),
                 f"{mopt['search_status']}; kryterium: {OBJECTIVES[mopt.get('objective', 'sto')]}; "
-                f"Odpad={mopt['total_waste_kg']:g} kg; STO={mopt['sto']:g} min; koszt={mopt['total_tardiness_cost']:g} j.p. "
+                f"{waste_description(mopt)}; STO={mopt['sto']:g} min; koszt={mopt['total_tardiness_cost']:g} j.p. "
                 "Te same operacje i ograniczenia co w rankingu oraz na Gantcie. "
                 "Zielone: najlepsza sciezka; zolte: sprawdzone; czerwone: odciecia.",
             )
@@ -925,9 +1141,40 @@ class EngineeringModePage(ctk.CTkFrame):
             f"Kolejnosc: {' -> '.join(result['order'])}",
             (
                 f"STO: {result['sto']:g} min; koniec: {result['completion_total']:g} min; "
-                f"odpad: {result.get('total_waste_kg', 0):g} kg."
+                f"{waste_description(result)}."
             ),
         ]
+        self._replace_rows(
+            self.production_tree,
+            [
+                (
+                    s["job_id"],
+                    f"M{s['machine_id']}",
+                    f"{s.get('components_ready_min', 0):g}",
+                    f"{s['start_time']:g}",
+                    f"{s['completion_time']:g}",
+                    f"{s.get('tardiness_positive', 0):g}",
+                    f"{s.get('tardiness_cost', 0):g}",
+                )
+                for s in result["steps"]
+                if s.get("scheduled", True)
+            ],
+        )
+        if result.get("component_verified"):
+            lines.append(
+                "Komponenty zarezerwowano wspólnie przed porównaniem metod. "
+                + (
+                    "Plan niepełny; optimum dotyczy tylko dopuszczonych zleceń."
+                    if result["unscheduled_count"]
+                    else "Wszystkie zlecenia dopuszczono do produkcji."
+                )
+            )
+        if result.get("waste_model") == "sheets" and result.get("minimum_sto_min") is not None:
+            lines.append(
+                f"STOmin={result['minimum_sto_min']:g} min; ε={result['epsilon_min']:g} min; "
+                f"limit STO={result['sto_limit_min']:g} min. "
+                + ("Wynik w limicie." if result["within_sto_limit"] else "WYNIK POZA LIMITEM STO.")
+            )
         if result.get("model") == "flowshop":
             proof = result.get("optimality_status") == "OPTIMAL_CONFIRMED"
             lines.append(
@@ -1016,8 +1263,42 @@ class EngineeringModePage(ctk.CTkFrame):
     def _objective_changed(self, _value: str) -> None:
         self._generation += 1
         self._clear_results()
+        sheets = self.objective_code() == "waste"
+        self.method_checkboxes["ROBUST_MC"].configure(state="disabled" if sheets else "normal")
+        if sheets:
+            self.method_vars["ROBUST_MC"].set(False)
+        self.result_tree.heading(
+            "waste",
+            text="Odpad [% / ark.]"
+            if sheets
+            or (
+                self.jobs and all(getattr(j, "sheet_area_pct", None) is not None for j in self.jobs)
+            )
+            else "Odpad [kg]",
+        )
         self._update_model_label()
         self.status_var.set("Zmieniono kryterium. Uruchom porównanie ponownie.")
+
+    def epsilon_value(self) -> float:
+        from math import isfinite
+
+        if self.objective_code() != "waste":
+            return 10.0
+        try:
+            value = float(self.epsilon_var.get().replace(",", "."))
+        except ValueError:
+            raise ValueError("Podaj ε jako nieujemną liczbę minut.") from None
+        if not isfinite(value) or value < 0:
+            raise ValueError("ε musi być skończoną, nieujemną liczbą minut.")
+        return value
+
+    def _epsilon_changed(self) -> None:
+        if hasattr(self, "result_tree"):
+            self._generation += 1
+            self._clear_results()
+            self.status_var.set(
+                "Zmieniono ε. Oblicz ponownie; stare wyniki i eksport są nieaktualne."
+            )
 
     def show_cost_editor(self) -> None:
         if not self._source_ready():
@@ -1078,6 +1359,7 @@ class EngineeringModePage(ctk.CTkFrame):
                     int(self.machine_var.get()),
                     self.time_mode_code(),
                     objective=self.objective_code(),
+                    epsilon_min=self.epsilon_value(),
                     penalties={job.job_id: job_penalty(job) for job in self.jobs},
                 )
             else:
@@ -1093,6 +1375,7 @@ class EngineeringModePage(ctk.CTkFrame):
                     int(self.machine_var.get()),
                     self.time_mode_code(),
                     objective=self.objective_code(),
+                    epsilon_min=self.epsilon_value(),
                     penalties={job.job_id: job_penalty(job) for job in self.jobs},
                 )
                 comparison.run_analysis()
@@ -1101,6 +1384,8 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def destroy(self) -> None:
         self._generation += 1
+        if self.whatif_window is not None and self.whatif_window.winfo_exists():
+            self.whatif_window.destroy()
         self.path_var.trace_remove("write", self._path_trace)
         if self._poll_timer is not None:
             self.after_cancel(self._poll_timer)
