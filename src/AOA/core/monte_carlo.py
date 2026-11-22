@@ -104,12 +104,13 @@ def simulate_schedule_risk(
     for record in prepared.to_dict("records"):
         machine_id = str(record["machine_id"])
         job_id = str(record["sto_job_id"])
+        production_start = _number(record["t_start"])
         setup_h = max(0.0, _number(record.get("setup_h"), 0.0))
         processing_h = max(
             0.0,
             _number(
                 record.get("czas_produkcji_h"),
-                _number(record["t_end"]) - _number(record["t_start"]),
+                _number(record["t_end"]) - production_start,
             ),
         )
         compact = {
@@ -118,7 +119,7 @@ def simulate_schedule_risk(
             "event_order": int(record["_event_order"]),
             "setup_h": setup_h,
             "processing_h": processing_h,
-            "baseline_release": _number(record.get("setup_start"), _number(record["t_start"])),
+            "baseline_release": _number(record.get("setup_start"), production_start - setup_h),
             "baseline_end": _number(record["t_end"]),
             "deadline": _number(record.get("termin_h"), 0.0),
         }
@@ -176,16 +177,16 @@ def simulate_schedule_risk(
         total_cost = 0.0
         for final_event in final_events.values():
             deadline = final_event["deadline"]
-            lateness = (
-                max(0.0, completion_by_event[final_event["event_order"]] - deadline)
-                if deadline > 0
-                else 0.0
-            )
+            completion = completion_by_event[final_event["event_order"]]
+            # Replaying a schedule can reorder floating-point additions around the deadline.
+            if math.isclose(completion, deadline, rel_tol=0.0, abs_tol=1e-12):
+                completion = deadline
+            lateness = max(0.0, completion - deadline) if deadline > 0 else 0.0
             total_lateness += lateness
             late_jobs += int(lateness > 0)
             if delay_penalties is not None:
                 total_cost += delay_penalties[final_event["job_id"]].charge(
-                    completion_by_event[final_event["event_order"]] * 60,
+                    completion * 60,
                     deadline * 60,
                 )
         if not math.isfinite(total_cost):

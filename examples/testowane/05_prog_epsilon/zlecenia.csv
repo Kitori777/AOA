@@ -1,0 +1,5 @@
+zlecenie,produkt_id,ilosc_szt,czas_m1_min,czas_m2_min,termin_min,powierzchnia_arkusza_pct
+Z1,P1,1,8,5,32,32
+Z2,P2,1,10,1,14,56
+Z3,P3,1,2,3,29,39
+Z4,P4,1,10,8,26,62

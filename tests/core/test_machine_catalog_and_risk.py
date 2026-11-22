@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from AOA.core.esm_costs import DelayPenalty
 from AOA.core.machine_catalog import (
     MachineCapability,
     MachineSpec,
@@ -164,6 +165,76 @@ def test_monte_carlo_is_repeatable_and_reports_lost_time() -> None:
     assert first.summary["mean_downtime_h"] > 0
     assert first.summary["p90_makespan_h"] >= first.summary["mean_makespan_h"]
     assert first.machine_summary.iloc[0]["downtime_probability"] == 1.0
+
+
+@pytest.mark.parametrize("setup_h", [0.0, 0.1])
+def test_monte_carlo_replays_on_time_operation_without_explicit_setup_start(setup_h: float) -> None:
+    events = pd.DataFrame(
+        [
+            dict(
+                machine_id="1",
+                sto_job_id="A",
+                t_start=0.1,
+                t_end=0.3,
+                setup_h=setup_h,
+                czas_produkcji_h=0.2,
+                termin_h=0.3,
+            ),
+        ]
+    )
+    result = simulate_schedule_risk(
+        events,
+        [MachineSpec("1", "M1", "QUEUE")],
+        MonteCarloConfig(iterations=1),
+        delay_penalties={"A": DelayPenalty(5)},
+    ).runs.iloc[0]
+    assert result["makespan_h"] == pytest.approx(0.3)
+    assert result["late_jobs"] == result["total_lateness_h"] == result["total_tardiness_cost"] == 0
+
+
+@pytest.mark.parametrize(
+    ("machine", "repair_h", "makespan", "lateness", "late_jobs", "cost"),
+    [("1", 2, 11, 0, 0, 0), ("1", 6, 13, 6, 2, 480), ("2", 6, 15, 10, 2, 840)],
+)
+def test_monte_carlo_propagates_repair_through_two_stages_with_late_components(
+    machine: str,
+    repair_h: float,
+    makespan: float,
+    lateness: float,
+    late_jobs: int,
+    cost: float,
+) -> None:
+    # B's kit arrives at hour 8. The planned two-hour gap before A/M2 can absorb a short repair.
+    events = pd.DataFrame(
+        [
+            ("A", "1", 0, 1, 3, 8),
+            ("A", "2", 5, 6, 8, 8),
+            ("B", "1", 8, 8, 10, 11),
+            ("B", "2", 10, 10, 11, 11),
+        ],
+        columns=["sto_job_id", "machine_id", "setup_start", "t_start", "t_end", "termin_h"],
+    )
+    events["setup_h"] = events["t_start"] - events["setup_start"]
+    repair = ReliabilitySpec(
+        post_changeover_failure_probability=1,
+        post_changeover_downtime_h=repair_h,
+    )
+    machines = [
+        MachineSpec(key, key, "QUEUE", reliability=repair if key == machine else ReliabilitySpec())
+        for key in ("1", "2")
+    ]
+    result = simulate_schedule_risk(
+        events,
+        machines,
+        MonteCarloConfig(iterations=1),
+        delay_penalties={"A": DelayPenalty(2, 60), "B": DelayPenalty()},
+    ).runs.iloc[0]
+    assert result["failure_count"] == 1
+    assert result["downtime_h"] == repair_h
+    assert result["makespan_h"] == makespan
+    assert result["total_lateness_h"] == lateness
+    assert result["late_jobs"] == late_jobs
+    assert result["total_tardiness_cost"] == cost
 
 
 def test_efficiency_report_contains_operational_and_risk_metrics() -> None:

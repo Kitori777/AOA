@@ -15,6 +15,7 @@ from AOA.core.engineering_scenarios import (
 from AOA.core.flowshop import FlowShopJob
 from AOA.gui.engineering_scenarios import (
     EngineeringScenariosWindow,
+    _parameter_values,
     build_method_leader_figure,
     build_scenario_figure,
     build_scenario_suite_figure,
@@ -62,6 +63,26 @@ def test_sensitivity_joins_only_controlled_parameter_values():
     )
     figure = build_scenario_suite_figure(rows)
     assert figure.axes[0].lines[0].get_linestyle() == "None"
+
+
+def test_sweep_values_support_polish_decimals_with_semicolon_separators():
+    assert _parameter_values("1,5; 0,5; 1,5") == [0.5, 1.5]
+    assert _parameter_values("1.5, 0.5, 1.5") == [0.5, 1.5]
+
+
+def test_outage_gantt_shows_the_calendar_window_between_work_segments():
+    jobs = [FlowShopJob("A", 6, 9, machine_times=(1, 5))]
+    result = compare_engineering_scenario(
+        jobs,
+        EngineeringScenario("Awaria", (ScenarioEvent("machine_outage", "", 1, 2, start_min=3),)),
+        n_machines=2,
+    )
+    figure = build_scenario_figure(result)
+    FigureCanvasAgg(figure).draw()
+    patches = figure.axes[1].patches
+    assert [(p.get_x(), p.get_width()) for p in patches] == [(3, 1), (0, 1), (1, 2), (4, 3)]
+    assert patches[0].get_hatch() == "xx"
+    assert figure.legends[0].get_texts()[-1].get_text() == "Przestój"
 
 
 def test_csv_is_polish_excel_friendly_and_does_not_execute_text_as_formula(tmp_path):
@@ -131,3 +152,34 @@ def test_leader_chart_has_distinct_method_curves_and_a_reference():
     assert curves[2].get_linestyle() == "--"
     build_method_leader_figure(result, figure=figure)
     assert len(figure.axes) == 4 and len(figure.legends) == 1
+
+
+def test_waste_leader_chart_shows_sto_limit_and_rejected_mzo_points():
+    from AOA.core.engineering_scenarios import (
+        compare_methods_over_values,
+        load_scenario_component_case,
+    )
+    from AOA.core.esm_project import load_esm_jobs
+
+    path = "data/esm/two_stage/05_tradeoff/05_tradeoff.csv"
+    jobs = load_esm_jobs(path)
+    result = compare_methods_over_values(
+        jobs,
+        ScenarioEvent("epsilon_shift", "*", 10),
+        (9, 10, 179, 180),
+        methods=("MO", "MZO"),
+        objective="waste",
+        epsilon_min=0,
+        component_case=load_scenario_component_case(path, jobs),
+    )
+    figure = build_method_leader_figure(result)
+    FigureCanvasAgg(figure).draw()
+    sto_axis = figure.axes[1]
+    assert list(sto_axis.lines[-1].get_ydata()) == [89, 90, 259, 260]
+    assert (179, 260) in [
+        tuple(point) for collection in sto_axis.collections for point in collection.get_offsets()
+    ]
+    assert {label.get_text() for label in figure.legends[0].texts} >= {
+        "Limit STO",
+        "Poza limitem STO",
+    }

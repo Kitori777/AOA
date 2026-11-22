@@ -5,7 +5,9 @@ from __future__ import annotations
 import csv
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
+from math import isfinite
 from pathlib import Path
 from queue import Empty, Queue
 from tempfile import TemporaryDirectory
@@ -34,10 +36,13 @@ from AOA.core.engineering_scenarios import (
     compare_methods_over_values,
     comparison_payload,
     interaction_payload,
+    is_sensitivity_series,
     load_scenario_component_case,
     method_sweep_payload,
     run_scenario_suite,
+    scenario_job_rows,
     scenario_metric_rows,
+    scenario_operation_rows,
     sensitivity_transitions,
     teaching_experiments,
 )
@@ -45,6 +50,12 @@ from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import ESM_METHODS, load_esm_jobs
 from AOA.gui.engineering_charts import COLORS, GANTT_METHOD_LABELS, _draw_gantt
 from AOA.gui.engineering_exports import PROOF_LABELS
+
+LEADER_METHOD_GROUPS = {
+    "MT i MO": ("MT", "MO"),
+    "MT, MO, MZO": ("MT", "MO", "MZO"),
+    "5 metod deterministycznych": ("MT", "MO", "MZO", "ECO_WASTE", "COMPONENT_READY_EDD"),
+}
 
 
 def build_scenario_figure(
@@ -60,27 +71,38 @@ def build_scenario_figure(
         for i, j in enumerate(sorted(comparison.input_jobs, key=lambda j: j.job_id))
     }
     horizon = max(r["completion_total"] for r in comparison.results) or 1
-    for i, result in enumerate(comparison.results):
+    outage_only = all(event.kind == "machine_outage" for event in comparison.scenario.events)
+    grid = figure.add_gridspec(2, 2)
+    displayed = comparison.results[:2] if outage_only else comparison.results
+    for i, result in enumerate(displayed):
         _draw_gantt(
-            figure.add_subplot(2, 2, i + 1),
+            figure.add_subplot(grid[i // 2, i % 2]),
             result,
             result["scenario_label"],
             job_colors=colors,
             horizon=horizon,
             compact=True,
         )
-    axis = figure.add_subplot(2, 2, 4)
+    axis = figure.add_subplot(grid[1, :] if outage_only else grid[1, 1])
     axis.set_axis_off()
-    lines = ["SKUTEK ZDARZENIA | NOWEGO PLANU", ""]
+    lines = ["SKUTEK PRZESTOJU" if outage_only else "SKUTEK ZDARZENIA | NOWEGO PLANU", ""]
     for row in scenario_metric_rows(comparison):
-        if row["metric"] in {"sto", "total_tardiness_cost", "sheet_waste_pct", "unscheduled_count"}:
+        if row["metric"] in {
+            "sto",
+            "total_tardiness_cost",
+            "sheet_waste_pct",
+            "unscheduled_count",
+            "completion_total",
+        }:
             short = {
                 "sto": "STO [min]",
                 "total_tardiness_cost": "Koszt [j.p.]",
                 "sheet_waste_pct": "Odpad [% ark.]",
                 "unscheduled_count": "Poza planem [szt.]",
+                "completion_total": "Koniec produkcji [min]",
             }[row["metric"]]
-            lines.append(f"{short}:  {row['event_delta']:+g}  |  {row['replan_delta']:+g}")
+            change = f"{short}:  {row['event_delta']:+g}"
+            lines.append(change if outage_only else f"{change}  |  {row['replan_delta']:+g}")
     lines.extend(["", "Sprawdź kompletność planu produkcji."])
     axis.text(
         0.03,
@@ -97,10 +119,13 @@ def build_scenario_figure(
         color="white",
         fontsize=14,
     )
+    legend = [Patch(facecolor=color, label=job) for job, color in colors.items()]
+    if comparison.unchanged_order.get("machine_outages"):
+        legend.append(Patch(facecolor="#451a1a", edgecolor="#f87171", hatch="xx", label="Przestój"))
     figure.legend(
-        handles=[Patch(facecolor=color, label=job) for job, color in colors.items()],
+        handles=legend,
         loc="lower center",
-        ncol=min(len(colors), 10),
+        ncol=min(len(legend), 10),
         facecolor="#0f172a",
         labelcolor="white",
     )
@@ -139,13 +164,7 @@ def build_scenario_suite_figure(rows: list[dict], *, figure: Figure | None = Non
     else:
         figure.clear()
     successful = [(i, r["comparison"]) for i, r in enumerate(rows, 1) if r["status"] == "OK"]
-    comparable = bool(successful) and all(len(c.scenario.events) == 1 for _, c in successful)
-    if comparable:
-        events = [c.scenario.events[0] for _, c in successful]
-        comparable = (
-            len({(e.kind, e.target, e.machine) for e in events}) == 1
-            and len({e.value for e in events}) > 1
-        )
+    comparable = is_sensitivity_series([comparison for _, comparison in successful])
     if comparable:
         successful.sort(key=lambda item: item[1].scenario.events[0].value)
     xs = [c.scenario.events[0].value if comparable else i for i, c in successful]
@@ -154,14 +173,20 @@ def build_scenario_suite_figure(rows: list[dict], *, figure: Figure | None = Non
         ("unchanged_order", "Zdarzenie, stara kolejność", "#f59e0b"),
         ("replanned", "Zdarzenie, nowy plan", "#22c55e"),
     )
+    if successful and all(
+        all(event.kind == "machine_outage" for event in c.scenario.events) for _, c in successful
+    ):
+        stages = (stages[0], ("unchanged_order", "Po przestoju", "#f59e0b"))
     metrics = (
         ("sto", "Suma opóźnień [min]"),
+        ("completion_total", "Koniec produkcji [min]"),
         ("total_tardiness_cost", "Koszt opóźnień [j.p.]"),
         ("sheet_waste_pct", "Łączny odpad [% jednego arkusza]"),
+        ("late_jobs", "Spóźnione zlecenia [szt.]"),
         ("unscheduled_count", "Niezaplanowane zlecenia [szt.]"),
     )
     for index, (key, title) in enumerate(metrics, 1):
-        axis = figure.add_subplot(2, 2, index)
+        axis = figure.add_subplot(2, 3, index)
         axis.set_facecolor("#0f172a")
         axis.tick_params(colors="#cbd5e1", labelsize=8)
         axis.set_title(title, color="#e2e8f0", fontsize=11)
@@ -196,7 +221,7 @@ def build_scenario_suite_figure(rows: list[dict], *, figure: Figure | None = Non
             axis.text(
                 0.5,
                 0.5,
-                "Brak danych powierzchni arkuszy",
+                "Brak wyników dla wskaźnika",
                 ha="center",
                 color="#94a3b8",
                 transform=axis.transAxes,
@@ -206,15 +231,22 @@ def build_scenario_suite_figure(rows: list[dict], *, figure: Figure | None = Non
             default=0,
         )
         axis.set_ylim(0, max(1, largest * 1.08))
-        if key == "unscheduled_count":
+        if key in {"unscheduled_count", "late_jobs"}:
             axis.yaxis.set_major_locator(MaxNLocator(integer=True))
             axis.set_ylim(0, max(1, largest + 1))
         if xs and len(xs) <= 21:
             axis.set_xticks(xs)
+    title = "Skutki różnych przyczyn - osobne próby"
+    if comparable:
+        event = successful[0][1].scenario.events[0]
+        target = (
+            f"M{event.machine}, od {event.start_min:g} min"
+            if event.start_min is not None
+            else event.target
+        )
+        title = f"Wrażliwość - {SCENARIO_KINDS[event.kind].label} | {target}"
     figure.suptitle(
-        f"Wrażliwość — {SCENARIO_KINDS[successful[0][1].scenario.events[0].kind].label} | {successful[0][1].scenario.events[0].target}"
-        if comparable
-        else "Skutki różnych przyczyn — osobne próby",
+        title,
         color="white",
         fontsize=15,
     )
@@ -264,6 +296,7 @@ def build_method_leader_figure(
     methods = [*result.methods, *(["MOPT"] if any(r.get("reference") for r in result.rows) else [])]
     colors = {method: COLORS[i % len(COLORS)] for i, method in enumerate(result.methods)}
     colors["MOPT"] = "#e2e8f0"
+    extra_legend = ([], [])
     for index, (key, label) in enumerate(metrics, 1):
         axis = figure.add_subplot(2, 2, index)
         axis.set_facecolor("#0f172a")
@@ -271,10 +304,19 @@ def build_method_leader_figure(
         axis.set_title(label, color="white", fontsize=11)
         axis.set_xlabel(SCENARIO_KINDS[result.event.kind].unit, color="#cbd5e1", fontsize=9)
         maximum = 0.0
+        show_sto_limit = result.objective == "waste" and key == "sto"
+        excluded_marker = None
         for method in methods:
             values = []
+            excluded = []
             for value in result.values:
                 plan = lookup.get((value, method), {})
+                if (
+                    show_sto_limit
+                    and plan.get("within_sto_limit") is False
+                    and not plan.get("unscheduled_count")
+                ):
+                    excluded.append((value, plan[key]))
                 valid = key in plan
                 if key != "unscheduled_count":
                     valid = (
@@ -296,8 +338,38 @@ def build_method_leader_figure(
                 linewidth=1.6,
                 label="MOpt — odniesienie" if method == "MOPT" else GANTT_METHOD_LABELS[method],
             )
+            if excluded:
+                xs, ys = zip(*excluded, strict=True)
+                maximum = max(maximum, *ys)
+                excluded_marker = axis.scatter(xs, ys, marker="x", s=28, color=colors[method])
+        if show_sto_limit:
+            limits = {
+                value: plan["sto_limit_min"]
+                for (value, _), plan in lookup.items()
+                if plan.get("sto_limit_min") is not None
+            }
+            if limits:
+                maximum = max(maximum, *limits.values())
+                (limit_line,) = axis.plot(
+                    result.values,
+                    [limits.get(value, float("nan")) for value in result.values],
+                    color="#94a3b8",
+                    linestyle=":",
+                    linewidth=1.5,
+                )
+                extra_legend[0].append(limit_line)
+                extra_legend[1].append("Limit STO")
+            if excluded_marker is not None:
+                extra_legend[0].append(excluded_marker)
+                extra_legend[1].append("Poza limitem STO")
         axis.set_ylim(0, max(1, maximum * 1.1))
-        axis.set_xticks(result.values)
+        values = result.values
+        if len(values) > 1 and (values[-1] - values[0]) / 35 > min(
+            b - a for a, b in zip(values, values[1:], strict=False)
+        ):
+            axis.xaxis.set_major_locator(MaxNLocator(nbins=9))
+        else:
+            axis.set_xticks(values)
         axis.grid(alpha=0.18)
         if key == "unscheduled_count":
             axis.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -308,10 +380,10 @@ def build_method_leader_figure(
     )
     handles, labels = figure.axes[0].get_legend_handles_labels()
     figure.legend(
-        handles,
-        labels,
+        handles + extra_legend[0],
+        labels + extra_legend[1],
         loc="lower center",
-        ncol=min(6, len(methods)),
+        ncol=min(6, len(methods) + len(extra_legend[0])),
         facecolor="#0f172a",
         labelcolor="white",
         fontsize=9,
@@ -324,12 +396,24 @@ def _number(value):
     return "—" if value is None else f"{value:g}" if isinstance(value, (float, int)) else str(value)
 
 
-def _ready_text(job):
-    return (
-        "brak kompletu"
-        if job.stock_status == "UNSCHEDULABLE"
-        else f"{job.components_ready_h:g} min"
-    )
+def _transition(before, after):
+    return _number(before) if before == after else f"{_number(before)} → {_number(after)}"
+
+
+def _segment_text(segments):
+    return "; ".join(f"{start:g}–{end:g}" for start, end in segments) or "–"
+
+
+def _parameter_values(text):
+    # A semicolon makes decimal commas unambiguous, while existing comma lists still work.
+    separator = ";" if ";" in text else ","
+    try:
+        values = [float(value.strip().replace(",", ".")) for value in text.split(separator)]
+    except ValueError:
+        raise ValueError("Podaj wartości np. 0.5, 1, 2 albo 0,5; 1; 2.") from None
+    if not 1 <= len(values) <= 20 or not all(isfinite(value) for value in values):
+        raise ValueError("Podaj od 1 do 20 skończonych wartości.")
+    return sorted(set(values))
 
 
 class EngineeringScenariosWindow(ctk.CTkToplevel):
@@ -386,7 +470,9 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self.kind_var = ctk.StringVar(value=SCENARIO_KINDS["deadline_shift"].label)
         self.target_var = ctk.StringVar(value=jobs[0].job_id)
         self.machine_var = ctk.StringVar(value="Wszystkie etapy")
+        self.outage_start_var = ctk.StringVar(value="0")
         self.value_var = ctk.StringVar(value="30")
+        self.value_label_var = ctk.StringVar()
         self.cause_var = ctk.StringVar(value="Klient wydłużył termin realizacji.")
         self.sweep_var = ctk.StringVar(value="-10, 0, 10, 20, 30")
         self.description_var = ctk.StringVar()
@@ -415,6 +501,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         for name in (
             "Porównanie",
             "Zlecenia i komponenty",
+            "Operacje",
             "Gantty",
             "Przegląd przyczyn",
             "Wrażliwość",
@@ -425,6 +512,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             tab.grid_rowconfigure(0, weight=1)
         self._build_results()
         self._build_details()
+        self._build_operations()
         self._build_suite()
         self._build_study()
         chart = self.tabs.tab("Gantty")
@@ -482,6 +570,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 self.value_var,
                 self.cause_var,
                 self.machine_var,
+                self.outage_start_var,
             )
         ]
         self.lift()
@@ -540,14 +629,24 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 command=self._kind_changed,
             )
         ).grid(row=2, column=1, sticky="ew", padx=5)
-        ctk.CTkLabel(card, text="Dotyczy").grid(row=2, column=2, padx=8)
+        self.target_label = ctk.CTkLabel(card, text="Dotyczy")
+        self.target_label.grid(row=2, column=2, padx=8)
         self.target_menu = self._track(
             ctk.CTkOptionMenu(card, variable=self.target_var, values=[j.job_id for j in self.jobs])
         )
         self.target_menu.grid(row=2, column=3, sticky="ew", padx=5)
-        self._track(ctk.CTkEntry(card, textvariable=self.value_var, width=90)).grid(
-            row=2, column=4, padx=5
+        self.outage_start_entry = self._track(
+            ctk.CTkEntry(card, textvariable=self.outage_start_var)
         )
+        self.outage_start_entry.grid(row=2, column=3, sticky="ew", padx=5)
+        self.outage_start_entry.grid_remove()
+        value_frame = ctk.CTkFrame(card, fg_color="transparent")
+        value_frame.grid(row=2, column=4, padx=5)
+        ctk.CTkLabel(value_frame, textvariable=self.value_label_var).pack()
+        self.value_entry = self._track(
+            ctk.CTkEntry(value_frame, textvariable=self.value_var, width=90)
+        )
+        self.value_entry.pack()
         self.machine_menu = self._track(
             ctk.CTkOptionMenu(
                 card,
@@ -614,40 +713,68 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
     def _kind_changed(self, _value=None):
         kind = self._kind()
         spec = SCENARIO_KINDS[kind]
+        self.cause_var.set("")
+        self.value_label_var.set("Czas przestoju [min]" if kind == "machine_outage" else "Wartość")
         self.value_var.set(f"{spec.default:g}")
+        self.value_entry.configure(state="disabled" if kind == "block_job" else "normal")
         self.description_var.set(f"{spec.unit} — {spec.description}")
         if kind.startswith("lot_"):
             targets = (
-                list(self.component_case.inventory["lot_id"].astype(str))
+                self.component_case.inventory["lot_id"].astype(str).drop_duplicates().tolist()
                 if self.component_case is not None
-                else ["Brak BOM i magazynu"]
-            )
+                else []
+            ) or ["Brak partii magazynowych"]
+        elif kind == "epsilon_shift":
+            targets = ["*"]
         else:
             targets = ["*", *(j.job_id for j in self.jobs)]
         self.target_menu.configure(values=targets)
         if self.target_var.get() not in targets:
             self.target_var.set(targets[0])
-        self.machine_var.set("Wszystkie etapy")
+        is_outage = kind == "machine_outage"
+        self.target_label.configure(text="Początek [min]" if is_outage else "Dotyczy")
+        if is_outage:
+            self.target_menu.grid_remove()
+            self.outage_start_entry.grid()
+            self.outage_start_var.set("0")
+        else:
+            self.outage_start_entry.grid_remove()
+            self.target_menu.grid()
+        self.machine_var.set("M1" if is_outage else "Wszystkie etapy")
         self.machine_menu.configure(
-            state="normal" if kind in {"processing_factor", "setup_shift"} else "disabled"
+            values=[f"M{i}" for i in range(1, self.n_machines + 1)]
+            if is_outage
+            else ["Wszystkie etapy", *(f"M{i}" for i in range(1, self.n_machines + 1))],
+            state="normal"
+            if kind in {"processing_factor", "setup_shift", "machine_outage"}
+            else "disabled",
         )
         self.sweep_var.set(
             "0.5, 0.75, 1, 1.25, 1.5"
             if kind in {"processing_factor", "rate_factor", "lot_quantity"}
+            else "15, 30, 60, 120"
+            if is_outage
             else "0, 5, 10, 20, 30"
         )
 
     def select_preset(self, name):
-        preset = self.presets[name]
+        preset = self.presets.get(name)
+        if preset is None:
+            self.status_var.set("Wybierz gotowy przypadek z listy.")
+            return
         self.events = list(preset.events)
-        event = self.events[-1]
+        self._load_event_form(self.events[-1])
+        self._events_changed()
+
+    def _load_event_form(self, event):
         self.kind_var.set(SCENARIO_KINDS[event.kind].label)
         self._kind_changed()
         self.target_var.set(event.target)
-        self.value_var.set(f"{event.value:g}")
+        self.value_var.set(str(event.value))
         self.cause_var.set(event.cause)
         self.machine_var.set(f"M{event.machine}" if event.machine else "Wszystkie etapy")
-        self._events_changed()
+        if event.start_min is not None:
+            self.outage_start_var.set(str(event.start_min))
 
     def _event_from_form(self):
         try:
@@ -655,14 +782,25 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         except ValueError:
             raise ValueError("Podaj liczbę w polu wartości zdarzenia.") from None
         machine = self.machine_var.get()
+        kind = self._kind()
+        if kind.startswith("lot_") and self.target_var.get() == "Brak partii magazynowych":
+            raise ValueError("Wczytaj BOM i magazyn zawierający partie, aby zmienić dostawę.")
+        start_min = None
+        if kind == "machine_outage":
+            try:
+                start_min = float(self.outage_start_var.get().strip().replace(",", "."))
+            except ValueError:
+                raise ValueError("Podaj początek przestoju w minutach od startu planu.") from None
         return ScenarioEvent(
-            self._kind(),
-            self.target_var.get(),
+            kind,
+            "" if kind == "machine_outage" else self.target_var.get(),
             value,
             int(machine[1:])
-            if machine.startswith("M") and self._kind() in {"processing_factor", "setup_shift"}
+            if machine.startswith("M")
+            and kind in {"processing_factor", "setup_shift", "machine_outage"}
             else None,
             self.cause_var.get().strip(),
+            start_min=start_min,
         )
 
     def replace_event(self):
@@ -684,12 +822,18 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
     def remove_event(self):
         if self.events:
             self.events.pop()
+            if self.events:
+                self._load_event_form(self.events[-1])
             self._events_changed()
 
     def _events_changed(self):
         summary = [
-            f"{i}. {SCENARIO_KINDS[e.kind].label}: {e.target}, {e.value:g}"
-            + (f", M{e.machine}" if e.machine else "")
+            f"{i}. {SCENARIO_KINDS[e.kind].label}: "
+            + (
+                f"M{e.machine}, od {e.start_min:g} min, przez {e.value:g} min"
+                if e.start_min is not None
+                else f"{e.target}, {e.value:g}" + (f", M{e.machine}" if e.machine else "")
+            )
             for i, e in enumerate(self.events, 1)
         ]
         text = "  →  ".join(summary)
@@ -706,20 +850,21 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             "Zmieniono parametry. Oblicz ponownie. Przy kilku zdarzeniach użyj Dodaj do wariantu lub Użyj tylko tego."
         )
 
+    def _objective_code(self):
+        return next(key for key, label in OBJECTIVES.items() if label == self.objective_var.get())
+
     def _analysis_options(self):
         try:
             epsilon = float(self.epsilon_var.get().strip().replace(",", "."))
         except ValueError:
             raise ValueError("Podaj liczbę minut ε.") from None
-        from math import isfinite
-
         if not isfinite(epsilon) or epsilon < 0:
             raise ValueError("ε musi być skończone i nieujemne.")
         return dict(
             method=self.method_var.get(),
             n_machines=self.n_machines,
             time_mode=self.time_mode,
-            objective=next(k for k, v in OBJECTIVES.items() if v == self.objective_var.get()),
+            objective=self._objective_code(),
             epsilon_min=epsilon,
             component_case=self.component_case,
             time_limit_s=5,
@@ -755,14 +900,19 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
 
     def _scenario(self):
         event = self._event_from_form()
-        if len(self.events) == 1 and event != self.events[0]:
+        if len(self.events) <= 1 and self.events != [event]:
             self.events = [event]
             self._events_changed()
         elif len(self.events) > 1 and event != self.events[-1]:
             raise ValueError(
                 "Formularz różni się od listy zdarzeń. Wybierz Dodaj do wariantu albo Użyj tylko tego, aby określić sposób zastosowania zmiany."
             )
-        return EngineeringScenario(self.preset_var.get() + " — własny wariant", tuple(self.events))
+        name = (
+            SCENARIO_KINDS[event.kind].label
+            if len(self.events) == 1
+            else f"Wariant łączony ({len(self.events)} zdarzeń)"
+        )
+        return EngineeringScenario(name, tuple(self.events))
 
     def run_one(self):
         try:
@@ -793,19 +943,11 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
     def run_sweep(self):
         try:
             event = self._event_from_form()
-            values = [
-                float(v.strip())
-                for v in self.sweep_var.get().replace(";", ",").split(",")
-                if v.strip()
-            ]
-            if not 1 <= len(values) <= 20:
-                raise ValueError(
-                    "Podaj od 1 do 20 wartości oddzielonych przecinkami; ułamki zapisuj z kropką."
-                )
+            values = _parameter_values(self.sweep_var.get())
             scenarios = [
                 EngineeringScenario(
                     f"{SCENARIO_KINDS[event.kind].label}: {v:g}",
-                    (ScenarioEvent(event.kind, event.target, v, event.machine, event.cause),),
+                    (replace(event, value=v),),
                 )
                 for v in values
             ]
@@ -870,6 +1012,8 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self._cancel.clear()
         self.comparison = None
         self.study_result = None
+        self.suite_rows = []
+        self.suite_tree.delete(*self.suite_tree.get_children())
         self.study_tree.delete(*self.study_tree.get_children())
         _text(self.study_text, "Obliczanie na aktualnej kopii danych…")
         self.export_button.configure(state="disabled")
@@ -897,8 +1041,11 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         future, self.future = self.future, None
         for widget in self._controls:
             widget.configure(state="normal")
+        self.value_entry.configure(state="disabled" if self._kind() == "block_job" else "normal")
         self.machine_menu.configure(
-            state="normal" if self._kind() in {"processing_factor", "setup_shift"} else "disabled"
+            state="normal"
+            if self._kind() in {"processing_factor", "setup_shift", "machine_outage"}
+            else "disabled"
         )
         self.cancel_button.configure(state="disabled")
         try:
@@ -988,7 +1135,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             ctk.CTkOptionMenu(
                 actions,
                 variable=self.leader_methods_var,
-                values=["MT i MO", "MT, MO, MZO", "5 metod deterministycznych"],
+                values=list(LEADER_METHOD_GROUPS),
             )
         ).pack(side="left", padx=4)
         ctk.CTkLabel(actions, text="MOpt: osobne odniesienie", text_color="#94a3b8").pack(
@@ -1005,9 +1152,19 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
 
     def _describe_experiment(self, name):
         experiment = self.experiments[name]
+        methods = (
+            ", ".join(experiment.methods) + " oraz MOpt"
+            if experiment.analysis == "leaders"
+            else GANTT_METHOD_LABELS[experiment.method]
+        )
+        epsilon = (
+            f", bazowe ε = {experiment.epsilon_min:g} min"
+            if experiment.objective == "waste"
+            else ""
+        )
         _text(
             self.teaching_text,
-            f"Pytanie: {experiment.question}\nUstawienia przykładu: {GANTT_METHOD_LABELS[experiment.method]}, {OBJECTIVES[experiment.objective]}.\n\nWynik oczekiwany dla oryginalnych danych: {experiment.expectation}",
+            f"{experiment.question}\n{methods}, {OBJECTIVES[experiment.objective]}{epsilon}.\n\n{experiment.expectation}",
         )
 
     def open_teaching_experiment(self):
@@ -1034,7 +1191,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 n_machines=experiment.machines,
                 time_mode="file" if all(j.machine_times for j in jobs) else "total",
                 objective=experiment.objective,
-                epsilon_min=10,
+                epsilon_min=experiment.epsilon_min,
                 component_case=case,
                 source_label=source.name,
                 teaching_key=experiment.key,
@@ -1047,21 +1204,21 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
     def _run_teaching(self, experiment):
         self.method_var.set(experiment.method)
         self.objective_var.set(OBJECTIVES[experiment.objective])
+        self.epsilon_var.set(f"{experiment.epsilon_min:g}")
         self.events = list(experiment.scenarios[-1].events)
-        event = self.events[-1]
-        self.kind_var.set(SCENARIO_KINDS[event.kind].label)
-        self._kind_changed()
-        self.target_var.set(event.target)
-        self.value_var.set(f"{event.value:g}")
-        self.cause_var.set(event.cause)
-        self.machine_var.set(f"M{event.machine}" if event.machine else "Wszystkie etapy")
-        self.preset_var.set(experiment.title)
+        self._load_event_form(self.events[-1])
         self._events_changed()
         if experiment.analysis == "interactions":
             self.run_interactions()
         elif experiment.analysis == "leaders":
             self.sweep_var.set(", ".join(f"{v:g}" for v in experiment.values))
-            self.leader_methods_var.set("MT i MO")
+            self.leader_methods_var.set(
+                next(
+                    label
+                    for label, methods in LEADER_METHOD_GROUPS.items()
+                    if methods == experiment.methods
+                )
+            )
             self.run_leaders()
         else:
             jobs, progress, cancelled = self._worker_inputs()
@@ -1096,22 +1253,8 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
     def run_leaders(self):
         try:
             event, options = self._event_from_form(), self._analysis_options()
-            values = [
-                float(v.strip())
-                for v in self.sweep_var.get().replace(";", ",").split(",")
-                if v.strip()
-            ]
-            methods = {
-                "MT i MO": ("MT", "MO"),
-                "MT, MO, MZO": ("MT", "MO", "MZO"),
-                "5 metod deterministycznych": (
-                    "MT",
-                    "MO",
-                    "MZO",
-                    "ECO_WASTE",
-                    "COMPONENT_READY_EDD",
-                ),
-            }[self.leader_methods_var.get()]
+            values = _parameter_values(self.sweep_var.get())
+            methods = LEADER_METHOD_GROUPS[self.leader_methods_var.get()]
             jobs, progress, cancelled = self._worker_inputs()
             self._start(
                 lambda: compare_methods_over_values(
@@ -1198,7 +1341,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                         {
                             "OK": "Obliczono",
                             "PRZERWANO": "Punkt przerwany",
-                            "BEZ_PEŁNEGO_PLANU": "Brak pełnego dopuszczalnego planu",
+                            "BEZ_PEŁNEGO_PLANU": "Brak dopuszczalnej heurystyki",
                         }.get(point["status"], point["status"]),
                     ),
                 )
@@ -1220,6 +1363,18 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         _text(self.study_text, text)
 
     def _display_teaching_results(self):
+        objective = self._objective_code()
+        extra = (
+            [
+                ("sheets0", "Arkusze przed", 100),
+                ("sheets1", "Arkusze po", 100),
+                ("limit", "Limit STO po", 105),
+            ]
+            if objective == "waste"
+            else [("cost0", "Koszt przed", 100), ("cost1", "Koszt po", 100)]
+            if objective == "cost"
+            else []
+        )
         self._study_columns(
             [
                 ("name", "Wariant", 280),
@@ -1227,15 +1382,23 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 ("sto1", "STO po", 100),
                 ("end0", "Koniec przed", 110),
                 ("end1", "Koniec po", 110),
+                *extra,
                 ("before", "Dopuszczone przed", 230),
                 ("after", "Dopuszczone po", 230),
+                ("status", "Uwagi", 220),
             ]
         )
         for row in self.suite_rows:
             c = row.get("comparison")
             if c is None:
                 self.study_tree.insert(
-                    "", "end", values=(row["name"], row.get("reason", "Brak wyniku"))
+                    "",
+                    "end",
+                    values=(
+                        row["name"],
+                        *([""] * (6 + len(extra))),
+                        row.get("reason", "Brak wyniku"),
+                    ),
                 )
             else:
                 self.study_tree.insert(
@@ -1247,8 +1410,27 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                         _number(c.replanned["sto"]),
                         _number(c.baseline["completion_total"]),
                         _number(c.replanned["completion_total"]),
+                        *(
+                            (
+                                _number(c.baseline.get("sheets_used")),
+                                _number(c.replanned.get("sheets_used")),
+                                _number(c.replanned.get("sto_limit_min")),
+                            )
+                            if objective == "waste"
+                            else (
+                                _number(c.baseline.get("total_tardiness_cost")),
+                                _number(c.replanned.get("total_tardiness_cost")),
+                            )
+                            if objective == "cost"
+                            else ()
+                        ),
                         ", ".join(c.baseline["scheduled_order"]),
                         ", ".join(c.replanned["scheduled_order"]),
+                        "Plan częściowy"
+                        if c.replanned["unscheduled_count"]
+                        else "Poza limitem STO"
+                        if c.replanned.get("within_sto_limit") is False
+                        else "",
                     ),
                 )
         _text(
@@ -1286,9 +1468,11 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             tab,
             [
                 ("job", "Zlecenie", 85),
+                ("deadline", "Termin [min]", 115),
                 ("base", "Koniec bazowy", 115),
                 ("fixed", "Koniec / stara kolejność", 160),
                 ("new", "Koniec / nowy plan", 150),
+                ("delta", "Zmiana końca [min]", 125),
                 ("t", "Opóźnienie po", 125),
                 ("cost", "Koszt po", 100),
                 ("ready", "Gotowość przed → po", 160),
@@ -1301,6 +1485,77 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self.changes_text = ctk.CTkTextbox(tab, wrap="word", font=("Segoe UI", 13))
         self.changes_text.grid(row=1, column=0, sticky="nsew", pady=5)
 
+    def _build_operations(self):
+        tab = self.tabs.tab("Operacje")
+        tab.grid_rowconfigure(0, weight=0)
+        tab.grid_rowconfigure(1, weight=1)
+        filters = ctk.CTkFrame(tab, fg_color="transparent")
+        filters.grid(row=0, column=0, sticky="ew", padx=8, pady=4)
+        ctk.CTkLabel(filters, text="Plan").pack(side="left", padx=(0, 8))
+        self.operation_plan_var = ctk.StringVar(value="Plan bazowy")
+        self.operation_plan_menu = self._track(
+            ctk.CTkOptionMenu(
+                filters,
+                variable=self.operation_plan_var,
+                values=["Plan bazowy"],
+                command=self._display_operations,
+            )
+        )
+        self.operation_plan_menu.pack(side="left")
+        frame, self.operations_tree = _table(
+            tab,
+            [
+                ("machine", "Maszyna", 85),
+                ("job", "Zlecenie", 85),
+                ("start", "Start pracy", 90),
+                ("end", "Koniec", 85),
+                ("start_delta", "Zmiana startu", 110),
+                ("end_delta", "Zmiana końca", 110),
+                ("idle", "Wolny czas przed", 125),
+                ("idle_outage", "Awaria przed", 105),
+                ("interruption", "Przerwa w operacji", 130),
+                ("setup", "Przezbrojenie", 130),
+                ("processing", "Odcinki obróbki", 175),
+            ],
+            height=12,
+        )
+        frame.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+        self.operations_status = ctk.StringVar(value="Oblicz wariant, aby zobaczyć operacje.")
+        ctk.CTkLabel(
+            tab, textvariable=self.operations_status, anchor="w", justify="left", wraplength=1000
+        ).grid(row=2, column=0, sticky="ew", padx=8, pady=5)
+
+    def _display_operations(self, _choice=None):
+        self.operations_tree.delete(*self.operations_tree.get_children())
+        if self.comparison is None:
+            self.operations_status.set("Brak operacji do wyświetlenia dla tego wariantu.")
+            return
+        selected = self.operation_plan_var.get()
+        rows = [row for row in scenario_operation_rows(self.comparison) if row["label"] == selected]
+        for row in rows:
+            self.operations_tree.insert(
+                "",
+                "end",
+                values=(
+                    f"M{row['machine']}",
+                    row["job_id"],
+                    _number(row["start_min"]),
+                    _number(row["completion_min"]),
+                    _number(row["start_delta_min"]),
+                    _number(row["completion_delta_min"]),
+                    _transition(row["baseline_machine_idle_min"], row["machine_idle_min"]),
+                    _number(row["idle_outage_min"]),
+                    _number(row["interruption_min"]),
+                    _segment_text(row["setup_segments"]),
+                    _segment_text(row["processing_segments"]),
+                ),
+            )
+        self.operations_status.set(
+            "Czasy w minutach. Wolny czas przed operacją pomija okres awarii. Zmiany startu i końca są względem planu bazowego."
+            if rows
+            else "W tym planie nie zaplanowano żadnej operacji."
+        )
+
     def _build_suite(self):
         tab = self.tabs.tab("Przegląd przyczyn")
         frame, self.suite_tree = _table(
@@ -1309,6 +1564,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 ("name", "Przyczyna / wartość / algorytm", 290),
                 ("status", "Status", 130),
                 ("sto", "STO po [min]", 105),
+                ("end", "Koniec po [min]", 110),
                 ("cost", "Koszt po [j.p.]", 110),
                 ("waste", "Odpad po [% ark.]", 125),
                 ("blocked", "Poza planem", 95),
@@ -1355,6 +1611,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                     if r and result.get("within_sto_limit") is False
                     else row["status"],
                     _number(result.get("sto")),
+                    _number(result.get("completion_total")),
                     _number(result.get("total_tardiness_cost")),
                     _number(result.get("sheet_waste_pct")),
                     _number(result.get("unscheduled_count")),
@@ -1417,14 +1674,9 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         if "comparison" in row:
             comparison = row["comparison"]
             self.events = list(comparison.scenario.events)
-            event = self.events[-1]
-            self.kind_var.set(SCENARIO_KINDS[event.kind].label)
-            self._kind_changed()
-            self.target_var.set(event.target)
-            self.value_var.set(f"{event.value:g}")
-            self.cause_var.set(event.cause)
-            self.machine_var.set(f"M{event.machine}" if event.machine else "Wszystkie etapy")
-            self.preset_var.set(comparison.scenario.name)
+            sweep_values = self.sweep_var.get()
+            self._load_event_form(self.events[-1])
+            self.sweep_var.set(sweep_values)
             self.method_var.set(comparison.method)
             self.objective_var.set(OBJECTIVES[comparison.objective])
             self.epsilon_var.set(f"{comparison.epsilon_before:g}")
@@ -1434,6 +1686,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             self.comparison = None
             self.metrics_tree.delete(*self.metrics_tree.get_children())
             self.jobs_tree.delete(*self.jobs_tree.get_children())
+            self._display_operations()
             _text(
                 self.result_text,
                 row["name"] + "\n\n" + row.get("reason", "Nie obliczono przypadku."),
@@ -1454,9 +1707,39 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 )
                 self.canvas.draw_idle()
             self.status_var.set(row.get("reason", "Nie obliczono przypadku."))
+            self.export_button.configure(state="normal")
 
     def _display(self, comparison):
         self.comparison = comparison
+        outage_only = all(event.kind == "machine_outage" for event in comparison.scenario.events)
+        plans = comparison.results[:2] if outage_only else comparison.results
+        self.operation_plan_menu.configure(values=[plan["scenario_label"] for plan in plans])
+        self.operation_plan_var.set(plans[-1]["scenario_label"])
+        self._display_operations()
+        self.metrics_tree.configure(
+            displaycolumns=("label", "base", "fixed", "event") if outage_only else "#all"
+        )
+        self.jobs_tree.configure(
+            displaycolumns=(
+                "job",
+                "deadline",
+                "base",
+                "fixed",
+                "delta",
+                "t",
+                "cost",
+                "ready",
+                "status",
+            )
+            if outage_only
+            else "#all"
+        )
+        self.metrics_tree.heading(
+            "fixed", text="Po przestoju" if outage_only else "Stara kolejność"
+        )
+        self.jobs_tree.heading(
+            "fixed", text="Koniec po przestoju" if outage_only else "Koniec / stara kolejność"
+        )
         self.metrics_tree.delete(*self.metrics_tree.get_children())
         for row in scenario_metric_rows(comparison):
             self.metrics_tree.insert(
@@ -1469,7 +1752,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 ),
             )
         lines = [comparison.scenario.name, ""]
-        for result in comparison.results:
+        for result in comparison.results[:2] if outage_only else comparison.results:
             lines.append(
                 f"{result['scenario_label']}: {' → '.join(result['scheduled_order']) or 'brak dopuszczonych zleceń'}"
             )
@@ -1490,28 +1773,36 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 lines.append("  POZA DOPUSZCZALNYM LIMITEM STO")
         lines.extend(["", *comparison.explanations])
         _text(self.result_text, "\n\n".join(lines))
-        before = {j.job_id: j for j in comparison.input_jobs}
-        after = {j.job_id: j for j in comparison.changed_jobs}
         self.jobs_tree.delete(*self.jobs_tree.get_children())
-        for row in comparison.job_effects:
-            base, fixed, new = (row[k] or {} for k in ("baseline", "unchanged_order", "replanned"))
-            job_id = row["job_id"]
+        jobs = {}
+        for row in scenario_job_rows(comparison):
+            jobs.setdefault(row["job_id"], {})[row["phase"]] = row
+        for job_id, phases in jobs.items():
+            base, fixed, new = (phases[key] for key in ("baseline", "unchanged_order", "replanned"))
             self.jobs_tree.insert(
                 "",
                 "end",
                 values=(
                     job_id,
-                    _number(base.get("completion_time")),
-                    _number(fixed.get("completion_time")),
-                    _number(new.get("completion_time")),
-                    _number(new.get("tardiness_positive")),
-                    _number(new.get("tardiness_cost")),
-                    f"{_ready_text(before[job_id])} → {_ready_text(after[job_id])}",
-                    component_status_label(after[job_id].stock_status),
+                    _transition(base["deadline_min"], new["deadline_min"]),
+                    _number(base["completion_min"]),
+                    _number(fixed["completion_min"]),
+                    _number(new["completion_min"]),
+                    _number(new["completion_delta_min"]),
+                    _number(new["tardiness_min"]),
+                    _number(new["tardiness_cost"]),
+                    _transition(base["ready_min"], new["ready_min"]),
+                    component_status_label(new["stock_status"]),
                 ),
             )
         changes = [
-            f"{SCENARIO_KINDS[c['kind']].label} | {c['target']}: {c['before']} → {c['after']}\nPrzyczyna: {c.get('cause') or SCENARIO_KINDS[c['kind']].description}"
+            f"{SCENARIO_KINDS[c['kind']].label} | {c['target']}: "
+            + (
+                f"od {c['start_min']:g} min, przez {c['after']:g} min"
+                if "start_min" in c
+                else f"{c['before']} → {c['after']}"
+            )
+            + f"\nPrzyczyna: {c.get('cause') or SCENARIO_KINDS[c['kind']].description}"
             for c in comparison.changes
         ]
         for label, result in (
@@ -1542,7 +1833,9 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self._draw(comparison)
         self.export_button.configure(state="normal")
         self.status_var.set(
-            "Gotowe. Skutek zdarzenia i skutek ponownego planowania pokazano oddzielnie; wartości ujemne oznaczają spadek wskaźnika."
+            "Gotowe. Na wykresie zaznaczono okno przestoju. W zakładce zleceń porównasz ich terminy i czasy zakończenia."
+            if outage_only
+            else "Gotowe. Skutek zdarzenia i skutek ponownego planowania pokazano oddzielnie; wartości ujemne oznaczają spadek wskaźnika."
         )
 
     def _draw(self, comparison):
@@ -1626,8 +1919,57 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                                 przed=c["before"],
                                 po=c["after"],
                                 przyczyna=c.get("cause", ""),
+                                **(
+                                    {"poczatek_przestoju_min": c.get("start_min", "")}
+                                    if self.comparison.unchanged_order.get("machine_outages")
+                                    else {}
+                                ),
                             )
                             for c in self.comparison.changes
+                        ],
+                    )
+                    self._csv(
+                        staging / "zlecenia.csv",
+                        [
+                            dict(
+                                zlecenie=row["job_id"],
+                                plan=row["label"],
+                                termin_min=row["deadline_min"],
+                                koniec_min=row["completion_min"],
+                                zmiana_konca_min=row["completion_delta_min"],
+                                opoznienie_min=row["tardiness_min"],
+                                koszt_jp=row["tardiness_cost"],
+                                gotowosc_min=row["ready_min"],
+                                status=component_status_label(row["stock_status"]),
+                                braki_lub_blokada=row["missing_components"],
+                            )
+                            for row in scenario_job_rows(self.comparison)
+                        ],
+                    )
+                    self._csv(
+                        staging / "operacje.csv",
+                        [
+                            dict(
+                                plan=row["label"],
+                                maszyna=f"M{row['machine']}",
+                                zlecenie=row["job_id"],
+                                start_pracy_min=row["start_min"],
+                                start_obrobki_min=row["processing_start_min"],
+                                koniec_min=row["completion_min"],
+                                zmiana_startu_min=row["start_delta_min"],
+                                zmiana_konca_min=row["completion_delta_min"],
+                                wolny_czas_bazowy_min=row["baseline_machine_idle_min"],
+                                wolny_czas_przed_min=row["machine_idle_min"],
+                                awaria_przed_min=row["idle_outage_min"],
+                                przerwa_w_operacji_min=row["interruption_min"],
+                                odcinki_przezbrojenia_json=json.dumps(
+                                    row["setup_segments"], allow_nan=False
+                                ),
+                                odcinki_obrobki_json=json.dumps(
+                                    row["processing_segments"], allow_nan=False
+                                ),
+                            )
+                            for row in scenario_operation_rows(self.comparison)
                         ],
                     )
                     (staging / "wyjasnienie.txt").write_text(
@@ -1653,6 +1995,9 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                                 powod=item.get("reason", ""),
                                 metoda=comparison.method if comparison else "",
                                 sto=comparison.replanned["sto"] if comparison else "",
+                                koniec_min=comparison.replanned["completion_total"]
+                                if comparison
+                                else "",
                                 koszt=comparison.replanned["total_tardiness_cost"]
                                 if comparison
                                 else "",

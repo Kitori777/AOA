@@ -70,6 +70,8 @@ ESM_TIME_MODES = {
 ESM_SCENARIO_LABELS: dict[str, str] = {
     "whatif_bottleneck.csv": "Co jeśli 3 | którą maszynę usprawnić? | 4 zlecenia, 2 maszyny",
     "whatif_leaders.csv": "Co jeśli 4 | kiedy zmienia się lider? | 4 zlecenia, 1 maszyna",
+    "whatif_outage_transfer.csv": "Co jeśli 5 | zatrzymanie M1 lub M2 | 4 zlecenia, 2 maszyny",
+    "whatif_outage_delivery.csv": "Co jeśli 6 | dostawa i awaria M2 | 4 zlecenia, 2 maszyny",
     "whatif_process.csv": "Co jeśli 1 | wydajność, przezbrojenia i straty | 4 zlecenia, 1 maszyna",
     "whatif_recovery.csv": "Co jeśli 2 | dostawy i uzupełnienie braków | 5 zleceń, 2 maszyny",
     "01_complete.csv": "Dwie kolejki 1 | komplet komponentów | 4 zlecenia, 1 maszyna",

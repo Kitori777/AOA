@@ -19,10 +19,11 @@ from AOA.core.esm_project import load_esm_jobs, prepare_esm_flow_jobs
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def independent(order, machines):
+def independent(order, machines, outages=()):
+    has_sheet_data = all(job.sheet_area_pct is not None for job in order)
     ends = [0.0] * machines
     sto = cost = waste_kg = useful = losses = 0.0
-    sheets, reserve = 0, 0.0
+    sheets, reserve, late_jobs = 0, 0.0, 0
     previous = None
     for job in order:
         material = previous is not None and previous.material != job.material
@@ -31,29 +32,41 @@ def independent(order, machines):
         setup = job.machine_setup_times or (job.setup_time,) * machines
         upstream = job.components_ready_h
         for m in range(machines):
-            ends[m] = max(ends[m], upstream) + factor * setup[m] + job.machine_times[m]
-            upstream = ends[m]
+            ready = max(ends[m], upstream)
+            finish = ready + factor * setup[m] + job.machine_times[m]
+            for window in outages:
+                start, end = window["start_min"], window["end_min"]
+                if window["machine"] == m + 1 and start < finish and ready < end:
+                    finish += end - max(start, ready)
+            ends[m] = upstream = finish
         sto += max(0, ends[-1] - job.deadline)
+        late_jobs += ends[-1] > job.deadline + 1e-9
         cost += job.tardiness_cost_per_min * max(
             0, ends[-1] - job.deadline - job.allowed_tardiness_min
         )
         waste_kg += job.waste_kg + factor * job.changeover_waste_kg
-        area = job.sheet_area_pct + job.sheet_loss_pct
-        if area > reserve + 1e-9:
-            sheets, reserve = sheets + 1, 100.0
-        reserve -= area
-        useful += job.sheet_area_pct
-        losses += job.sheet_loss_pct
+        if has_sheet_data:
+            area = job.sheet_area_pct + job.sheet_loss_pct
+            if area > reserve + 1e-9:
+                sheets, reserve = sheets + 1, 100.0
+            reserve -= area
+            useful += job.sheet_area_pct
+            losses += job.sheet_loss_pct
         previous = job
     return dict(
         sto=sto,
+        late_jobs=late_jobs,
         total_tardiness_cost=cost,
         completion_total=ends[-1],
         total_waste_kg=waste_kg,
-        sheets_used=sheets,
-        sheet_waste_pct=100 * sheets - useful,
-        sheet_process_loss_pct=losses,
-        sheet_unused_pct=100 * sheets - useful - losses,
+        **dict(
+            sheets_used=sheets,
+            sheet_waste_pct=100 * sheets - useful,
+            sheet_process_loss_pct=losses,
+            sheet_unused_pct=100 * sheets - useful - losses,
+        )
+        if has_sheet_data
+        else {},
     )
 
 
@@ -70,7 +83,11 @@ def verify(comparison, machines):
             else []
         )
         by_id = {j.job_id: j for j in prepared}
-        expected = independent([by_id[job] for job in result["scheduled_order"]], machines)
+        expected = independent(
+            [by_id[job] for job in result["scheduled_order"]],
+            machines,
+            result.get("machine_outages", ()),
+        )
         for key, value in expected.items():
             if key in result:
                 assert abs(result[key] - value) < 1e-7, (
@@ -89,6 +106,9 @@ def verify(comparison, machines):
         return
     scores = [independent(order, machines) for order in permutations(active)]
     result = comparison.replanned
+    # MOpt chooses an order on the nominal inputs. Compare its nominal objective to the oracle.
+    by_id = {job.job_id: job for job in active}
+    nominal = independent([by_id[job] for job in result["scheduled_order"]], machines)
     if comparison.objective == "waste":
         minimum = min(s["sto"] for s in scores)
         assert abs(result["minimum_sto_min"] - minimum) < 1e-7
@@ -97,10 +117,10 @@ def verify(comparison, machines):
             for s in scores
             if s["sto"] <= minimum + comparison.epsilon_after + 1e-9
         )
-        assert result["sheet_waste_pct"] == expected
+        assert nominal["sheet_waste_pct"] == expected
     else:
         key = "sto" if comparison.objective == "sto" else "total_tardiness_cost"
-        assert abs(result[key] - min(s[key] for s in scores)) < 1e-7
+        assert abs(nominal[key] - min(s[key] for s in scores)) < 1e-7
 
 
 def main():

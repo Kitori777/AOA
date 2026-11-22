@@ -1,0 +1,43 @@
+﻿przypadek;metoda;faza;kolejnosc;wykonane;zablokowane;zablokowane_zlecenia;komplety_od_min;sto_min;sto_minimum_min;epsilon_min;limit_sto_min;w_limicie_sto;kara_jp;koniec_min;arkusze;odpad_proc_arkusza;strata_procesu_proc_arkusza;niewykorzystane_proc_arkusza;status
+01_termin;MT;bazowy;Z1 > Z3 > Z4 > Z2;4;0;;;17.0;;;;;78.0;43.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MT;po zmianie, stara kolejność;Z1 > Z3 > Z4 > Z2;4;0;;;17.0;;;;;78.0;43.0;1;20.0;0.0;20.0;FIXED_ORDER
+01_termin;MT;po zmianie, nowy plan;Z1 > Z4 > Z3 > Z2;4;0;;;24.0;;;;;184.0;47.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MO;bazowy;Z2 > Z3 > Z1 > Z4;4;0;;;14.0;;;;;88.0;35.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MO;po zmianie, stara kolejność;Z2 > Z3 > Z1 > Z4;4;0;;;14.0;;;;;88.0;35.0;1;20.0;0.0;20.0;FIXED_ORDER
+01_termin;MO;po zmianie, nowy plan;Z2 > Z3 > Z1 > Z4;4;0;;;14.0;;;;;88.0;35.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MZO;bazowy;Z4 > Z1 > Z3 > Z2;4;0;;;35.0;;;;;276.0;46.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MZO;po zmianie, stara kolejność;Z4 > Z1 > Z3 > Z2;4;0;;;34.0;;;;;260.0;46.0;1;20.0;0.0;20.0;FIXED_ORDER
+01_termin;MZO;po zmianie, nowy plan;Z4 > Z1 > Z3 > Z2;4;0;;;34.0;;;;;260.0;46.0;1;20.0;0.0;20.0;BEST_KNOWN
+01_termin;MOPT;bazowy;Z2 > Z1 > Z3 > Z4;4;0;;;9.0;;;;;48.0;35.0;1;20.0;0.0;20.0;OPTIMAL_CONFIRMED
+01_termin;MOPT;po zmianie, stara kolejność;Z2 > Z1 > Z3 > Z4;4;0;;;9.0;;;;;48.0;35.0;1;20.0;0.0;20.0;FIXED_ORDER
+01_termin;MOPT;po zmianie, nowy plan;Z2 > Z1 > Z3 > Z4;4;0;;;9.0;;;;;48.0;35.0;1;20.0;0.0;20.0;OPTIMAL_CONFIRMED
+02_arkusze;MOPT;bazowy;Z1 > Z2 > Z3 > Z4;4;0;;;0.0;0.0;0;0.0;True;0.0;12.0;2;0.0;0.0;0.0;OPTIMAL_CONFIRMED
+02_arkusze;MOPT;po zmianie, stara kolejność;Z1 > Z2 > Z3 > Z4;4;0;;;0.0;0.0;0;0.0;True;0.0;12.0;3;100.0;1.0;99.0;FIXED_ORDER
+02_arkusze;MOPT;po zmianie, nowy plan;Z1 > Z2 > Z3 > Z4;4;0;;;0.0;0.0;0;0.0;True;0.0;12.0;3;100.0;1.0;99.0;OPTIMAL_CONFIRMED
+03_komponenty;MOPT;bazowy;Z3 > Z1 > Z2;3;0;;Z1=0 Z2=0 Z3=0;60.0;;;;;697.0;34.0;1;40.0;0.0;40.0;OPTIMAL_CONFIRMED
+03_komponenty;MOPT;po zmianie, stara kolejność;Z1 > Z2;2;1;Z3;Z1=0 Z2=0;0.0;;;;;0.0;9.0;1;60.0;0.0;60.0;PARTIAL_PLAN
+03_komponenty;MOPT;po zmianie, nowy plan;Z1 > Z2;2;1;Z3;Z1=0 Z2=0;0.0;;;;;0.0;9.0;1;60.0;0.0;60.0;PARTIAL_PLAN
+05_prog_epsilon;MOPT;bazowy;Z2 > Z4 > Z3 > Z1;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;8.0;8.0;2;10.0;True;8.0;36.0;3;111.0;0.0;111.0;OPTIMAL_CONFIRMED
+05_prog_epsilon;MOPT;po zmianie, stara kolejność;Z2 > Z4 > Z3 > Z1;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;8.0;8.0;3;11.0;True;8.0;36.0;3;111.0;0.0;111.0;FIXED_ORDER
+05_prog_epsilon;MOPT;po zmianie, nowy plan;Z2 > Z3 > Z4 > Z1;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;11.0;8.0;3;11.0;True;11.0;37.0;2;11.0;0.0;11.0;OPTIMAL_CONFIRMED
+05_prog_epsilon;MZO;bazowy;Z4 > Z1 > Z2 > Z3;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;19.0;8.0;2;10.0;False;19.0;33.0;2;11.0;0.0;11.0;OUTSIDE_STO_LIMIT
+05_prog_epsilon;MZO;po zmianie, stara kolejność;Z4 > Z1 > Z2 > Z3;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;19.0;8.0;3;11.0;False;19.0;33.0;2;11.0;0.0;11.0;FIXED_ORDER
+05_prog_epsilon;MZO;po zmianie, nowy plan;Z4 > Z1 > Z2 > Z3;4;0;;Z1=0 Z2=0 Z3=12 Z4=0;19.0;8.0;3;11.0;False;19.0;33.0;2;11.0;0.0;11.0;OUTSIDE_STO_LIMIT
+06_dostawa_minuta;MOPT;bazowy;Z3 > Z2 > Z4 > Z1;4;0;;Z1=16 Z2=0 Z3=0 Z4=0;11.0;11.0;1;12.0;True;11.0;24.0;3;113.0;0.0;113.0;OPTIMAL_CONFIRMED
+06_dostawa_minuta;MOPT;po zmianie, stara kolejność;Z3 > Z2 > Z4 > Z1;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;12.0;12.0;1;13.0;True;12.0;25.0;3;113.0;0.0;113.0;FIXED_ORDER
+06_dostawa_minuta;MOPT;po zmianie, nowy plan;Z2 > Z4 > Z3 > Z1;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;13.0;12.0;1;13.0;True;13.0;26.0;2;13.0;0.0;13.0;OPTIMAL_CONFIRMED
+06_dostawa_minuta;MZO;bazowy;Z3 > Z1 > Z2 > Z4;4;0;;Z1=16 Z2=0 Z3=0 Z4=0;18.0;11.0;1;12.0;False;18.0;28.0;2;13.0;0.0;13.0;OUTSIDE_STO_LIMIT
+06_dostawa_minuta;MZO;po zmianie, stara kolejność;Z3 > Z1 > Z2 > Z4;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;20.0;12.0;1;13.0;False;20.0;29.0;2;13.0;0.0;13.0;FIXED_ORDER
+06_dostawa_minuta;MZO;po zmianie, nowy plan;Z3 > Z1 > Z2 > Z4;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;20.0;12.0;1;13.0;False;20.0;29.0;2;13.0;0.0;13.0;OUTSIDE_STO_LIMIT
+07_brak_komponentu;MOPT;bazowy;Z1 > Z2 > Z4 > Z3;4;0;;Z1=0 Z2=0 Z3=10 Z4=0;1.0;1.0;0;1.0;True;1.0;17.0;3;85.0;0.0;85.0;OPTIMAL_CONFIRMED
+07_brak_komponentu;MOPT;po zmianie, stara kolejność;Z1 > Z2 > Z4;3;1;Z3;Z1=0 Z2=0 Z4=0;0.0;0.0;0;0.0;True;0.0;13.0;2;50.0;0.0;50.0;PARTIAL_PLAN
+07_brak_komponentu;MOPT;po zmianie, nowy plan;Z1 > Z2 > Z4;3;1;Z3;Z1=0 Z2=0 Z4=0;0.0;0.0;0;0.0;True;0.0;13.0;2;50.0;0.0;50.0;PARTIAL_PLAN
+07_brak_komponentu;MZO;bazowy;Z2 > Z3 > Z1 > Z4;4;0;;Z1=0 Z2=0 Z3=10 Z4=0;15.0;1.0;0;1.0;False;15.0;23.0;3;85.0;0.0;85.0;OUTSIDE_STO_LIMIT
+07_brak_komponentu;MZO;po zmianie, stara kolejność;Z2 > Z1 > Z4;3;1;Z3;Z1=0 Z2=0 Z4=0;3.0;0.0;0;0.0;False;3.0;14.0;2;50.0;0.0;50.0;PARTIAL_PLAN
+07_brak_komponentu;MZO;po zmianie, nowy plan;Z2 > Z1 > Z4;3;1;Z3;Z1=0 Z2=0 Z4=0;3.0;0.0;0;0.0;False;3.0;14.0;2;50.0;0.0;50.0;PARTIAL_PLAN
+08_przeplanowanie_arkuszy;MOPT;bazowy;Z3 > Z2 > Z4 > Z1;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;12.0;12.0;0;12.0;True;12.0;26.0;2;17.0;0.0;17.0;OPTIMAL_CONFIRMED
+08_przeplanowanie_arkuszy;MOPT;po zmianie, stara kolejność;Z3 > Z2 > Z4 > Z1;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;12.0;12.0;0;12.0;True;12.0;26.0;3;117.0;1.0;116.0;FIXED_ORDER
+08_przeplanowanie_arkuszy;MOPT;po zmianie, nowy plan;Z3 > Z4 > Z2 > Z1;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;12.0;12.0;0;12.0;True;12.0;26.0;2;17.0;1.0;16.0;OPTIMAL_CONFIRMED
+08_przeplanowanie_arkuszy;MZO;bazowy;Z1 > Z3 > Z2 > Z4;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;42.0;12.0;0;12.0;False;42.0;37.0;3;117.0;0.0;117.0;OUTSIDE_STO_LIMIT
+08_przeplanowanie_arkuszy;MZO;po zmianie, stara kolejność;Z1 > Z3 > Z2 > Z4;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;42.0;12.0;0;12.0;False;42.0;37.0;3;117.0;1.0;116.0;FIXED_ORDER
+08_przeplanowanie_arkuszy;MZO;po zmianie, nowy plan;Z1 > Z3 > Z2 > Z4;4;0;;Z1=17 Z2=0 Z3=0 Z4=0;42.0;12.0;0;12.0;False;42.0;37.0;3;117.0;1.0;116.0;OUTSIDE_STO_LIMIT

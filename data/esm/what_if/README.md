@@ -1,6 +1,6 @@
 # Małe przykłady analizy co jeśli
 
-Te cztery zestawy są przykładami autorskimi do obsługi modułu, nie danymi z publikacji. Każdy ma osobne zamówienia, BOM i magazyn. Pierwsza kolejka rezerwuje komponenty, druga ustala produkcję.
+To sześć autorskich zestawów do nauki obsługi modułu. Każdy folder zawiera zamówienia, BOM, magazyn i instrukcję. Pierwsza kolejka rezerwuje komponenty, druga ustala produkcję.
 
 | Przykład w programie | Zlecenia | Maszyny | Co sprawdzić |
 |---|---:|---:|---|
@@ -8,8 +8,10 @@ Te cztery zestawy są przykładami autorskimi do obsługi modułu, nie danymi z 
 | Co jeśli 2 — dostawy i uzupełnienie braków | 5 | 2 | Opóźnienie transportu, zmniejszenie partii, utratę dostawy i przywrócenie Z3 po dostarczeniu X. |
 | Co jeśli 3 — którą maszynę usprawnić? | 4 | 2 | Przyspieszenie M1 bez poprawy końca planu i skuteczne usprawnienie M2. |
 | Co jeśli 4 — kiedy zmienia się lider? | 4 | 1 | Zmianę rankingu MT/MO wskutek innej stawki kary Z1. |
+| [Co jeśli 5 – zatrzymanie M1 lub M2](05_outage_transfer/README.md) | 4 | 2 | Ten sam przedział awarii na obu etapach oraz połączenie dwóch nakładających się przestojów. |
+| [Co jeśli 6 – dostawa i awaria M2](06_outage_delivery/README.md) | 4 | 2 | Późniejsza dostawa zmienia moment wejścia Z2 na M2 i wpływ awarii na STO. |
 
-Zakładka **Eksperymenty** zawiera cztery opracowane lekcje. Dwie korzystają z nowych zestawów powyżej, a dwie z dotychczasowych danych `two_stage/04_shared` i `two_stage/05_tradeoff`: wpływ terminu na odbiorcę zapasu oraz wspólny wpływ terminu i kary. Przykład otwiera osobne okno, więc nie zmienia bieżącej kopii danych.
+Zakładka **Eksperymenty** zawiera 15 lekcji. [Warianty 7–15 na istniejących danych](../../../docs/engineering-variants.md) zawierają parametry, czasy i sposób odczytania wyników. Otwarcie eksperymentu tworzy osobne okno z jego danymi i uruchamia gotowe warianty.
 
 Wybierz zestaw w **Praca inżynierska**, a następnie **Co jeśli i dlaczego**. W oknie można wybrać algorytm, kryterium i gotową przyczynę. **Wszystkie przyczyny** sprawdza je oddzielnie, **Rozłóż przyczyny** kolejno dołącza zdarzenia aktualnego wariantu, a **Wrażliwość na wartości** bada wskazany parametr.
 

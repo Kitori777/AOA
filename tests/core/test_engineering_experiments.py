@@ -29,7 +29,13 @@ def experiment(key):
     return (
         e,
         jobs,
-        dict(method=e.method, n_machines=e.machines, objective=e.objective, component_case=case),
+        dict(
+            method=e.method,
+            n_machines=e.machines,
+            objective=e.objective,
+            component_case=case,
+            epsilon_min=e.epsilon_min,
+        ),
     )
 
 
@@ -198,12 +204,133 @@ def test_invalid_sweeps_fail_before_computations(values):
 
 
 def test_all_teaching_inputs_are_small_and_component_verified():
-    assert len(teaching_experiments()) == 4
+    assert len(teaching_experiments()) == 15
     for e in teaching_experiments():
         path = Path("data/esm") / e.source
         jobs = load_esm_jobs(path)
         assert 3 <= len(jobs) <= 5 and e.machines in (1, 2)
         assert all(getattr(j, "component_record_json", "") for j in jobs)
+
+
+def test_outage_lesson_compares_same_window_on_both_machines_and_merges_overlap():
+    e, jobs, options = experiment("outage_transfer")
+    m1, m2, both = [compare_engineering_scenario(jobs, s, **options) for s in e.scenarios]
+    assert m1.baseline["completion_total"] == 16
+    assert [r.replanned["completion_total"] for r in (m1, m2, both)] == [19, 16, 21]
+    assert [r.replanned["sto"] for r in (m1, m2, both)] == [6, 0, 10]
+    assert both.replanned["machine_outages"] == [{"machine": 1, "start_min": 8, "end_min": 13}]
+
+
+def test_outage_delivery_lesson_measures_nonadditive_effect_on_sto():
+    e, jobs, options = experiment("outage_delivery")
+    result = compare_event_interactions(jobs, *e.scenarios[0].events, **options)
+    assert [c.replanned["sto"] for c in result.comparisons] == [1, 3, 3]
+    assert [r["interaction"] for r in result.metrics if r["metric"] == "sto"] == [-1, -1]
+    together = result.comparisons[-1]
+    z2 = next(row for row in together.replanned["component_queue"] if row["job_id"] == "Z2")
+    assert z2["ready_min"] == 6
+
+
+def test_setup_outage_resumes_only_remaining_setup_time():
+    e, jobs, options = experiment("setup_outage")
+    interrupted, after_finish = [
+        compare_engineering_scenario(jobs, s, **options) for s in e.scenarios
+    ]
+    z2 = next(step for step in interrupted.replanned["steps"] if step["job_id"] == "Z2")
+    assert z2["setup_segments"][0] == pytest.approx((8, 9))
+    assert z2["setup_segments"][1] == pytest.approx((12, 12.8))
+    assert z2["processing_segments"][0] == pytest.approx((12.8, 17.8))
+    assert interrupted.replanned["completion_total"] == pytest.approx(36.05)
+    assert after_finish.replanned["completion_total"] == pytest.approx(33.05)
+
+
+def test_advanced_delivery_loses_five_minutes_to_outage():
+    e, jobs, options = experiment("advanced_delivery_outage")
+    result = compare_event_interactions(jobs, *e.scenarios[0].events, **options)
+    row = next(r for r in result.metrics if r["phase"] == "replanned" and r["metric"] == "sto")
+    assert (row["baseline"], row["a"], row["b"], row["ab"], row["interaction"]) == (
+        36,
+        16,
+        36,
+        26,
+        10,
+    )
+    assert [c.replanned["completion_total"] for c in result.comparisons] == [27, 37, 32]
+
+
+def test_restored_job_exposes_m1_risk_in_the_two_queue_plan():
+    e, jobs, options = experiment("restored_job_outages")
+    restored, m1, m2 = [compare_engineering_scenario(jobs, s, **options) for s in e.scenarios]
+    assert restored.baseline["blocked_jobs"] == ["Z3"]
+    assert all(not r.replanned["blocked_jobs"] for r in (restored, m1, m2))
+    assert [r.replanned["sto"] for r in (restored, m1, m2)] == pytest.approx([7.1, 19.1, 7.1])
+    assert [r.replanned["completion_total"] for r in (restored, m1, m2)] == pytest.approx(
+        [32.6, 36.6, 32.6]
+    )
+
+
+def test_epsilon_lesson_shows_mopt_and_mzo_cross_different_limits():
+    e, jobs, options = experiment("epsilon_admission")
+    result = compare_methods_over_values(
+        jobs, e.scenarios[0].events[0], e.values, methods=e.methods, **options
+    )
+    points = {point["value"]: point for point in result.points}
+    assert points[9]["reference_score"] == 120 and not points[9]["leaders"]
+    assert points[10]["reference_score"] == 20 and points[10]["leaders"] == ("MO",)
+    assert points[179]["leaders"] == ("MO",)
+    assert points[180]["leaders"] == ("MO", "MZO")
+
+
+def test_grace_lesson_changes_penalty_without_changing_outage_lateness():
+    e, jobs, options = experiment("grace_outage")
+    result = compare_event_interactions(jobs, *e.scenarios[0].events, **options)
+    tolerance, outage, combined = result.comparisons
+    assert [r.replanned["sto"] for r in (tolerance, outage, combined)] == [14, 30, 30]
+    assert [r.replanned["total_tardiness_cost"] for r in (tolerance, outage, combined)] == [
+        10,
+        30,
+        22,
+    ]
+
+
+def test_scrap_threshold_can_be_recovered_by_a_different_order_at_epsilon_boundary():
+    e, jobs, options = experiment("scrap_threshold")
+    exact, exceeded, replanned = [
+        compare_engineering_scenario(jobs, s, **options) for s in e.scenarios
+    ]
+    assert [r.replanned["sheets_used"] for r in (exact, exceeded, replanned)] == [2, 3, 2]
+    assert replanned.unchanged_order["sheets_used"] == 3
+    assert replanned.replanned["sto"] == pytest.approx(4.8)
+    assert replanned.replanned["within_sto_limit"]
+
+
+def test_stock_coverage_reports_partial_and_empty_orders_as_blocked():
+    e, jobs, options = experiment("stock_coverage")
+    missing, empty, full = [compare_engineering_scenario(jobs, s, **options) for s in e.scenarios]
+    assert [r.replanned["unscheduled_count"] for r in (missing, empty, full)] == [3, 4, 0]
+    assert [r.replanned["sto"] for r in (missing, empty, full)] == [0, 0, 49]
+    assert empty.replanned["optimality_status"] == "PARTIAL_PLAN"
+
+
+def test_concurrent_outages_are_replayed_on_separate_machine_calendars():
+    e, jobs, options = experiment("simultaneous_outages")
+    result = compare_event_interactions(jobs, *e.scenarios[0].events, **options)
+    assert [r.replanned["completion_total"] for r in result.comparisons] == [48, 47, 48]
+    assert [r.replanned["sto"] for r in result.comparisons] == [32, 28, 32]
+    assert result.comparisons[-1].replanned["machine_outages"] == [
+        {"machine": 1, "start_min": 1, "end_min": 7},
+        {"machine": 2, "start_min": 1, "end_min": 7},
+    ]
+    assert [r["interaction"] for r in result.metrics if r["metric"] == "sto"] == [-20, -20]
+
+
+def test_finish_can_stay_constant_as_one_job_becomes_late():
+    e, jobs, options = experiment("same_finish_more_late")
+    full, m1, m2 = [compare_engineering_scenario(jobs, s, **options) for s in e.scenarios]
+    assert [r.replanned["completion_total"] for r in (full, m1, m2)] == pytest.approx([32.6] * 3)
+    assert [r.replanned["sto"] for r in (full, m1, m2)] == pytest.approx([7.1, 8.9, 8])
+    assert all(len(r.replanned["scheduled_order"]) == 5 for r in (full, m1, m2))
+    assert [r.replanned["late_jobs"] for r in (full, m1, m2)] == [3, 4, 4]
 
 
 def test_positive_interaction_is_not_forced_to_a_benefit():
@@ -249,12 +376,11 @@ def test_same_partial_cohort_still_does_not_produce_a_full_portfolio_interaction
 
 def test_interaction_outside_epsilon_is_not_interpreted_as_feasible():
     _, jobs, options = experiment("interaction")
-    options["objective"] = "waste"
+    options.update(objective="waste", epsilon_min=0)
     result = compare_event_interactions(
         jobs,
         ScenarioEvent("rate_factor", "Z2", 2),
         ScenarioEvent("rate_factor", "Z3", 2),
-        epsilon_min=0,
         **options,
     )
     assert all(not row["comparable"] and row["interaction"] is None for row in result.metrics)

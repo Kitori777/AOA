@@ -21,7 +21,7 @@ from AOA.core.engineering_components import (
     load_component_case,
     prepare_component_queue,
 )
-from AOA.core.esm_costs import OBJECTIVES
+from AOA.core.esm_costs import OBJECTIVES, DelayPenalty
 from AOA.core.esm_project import ESM_METHODS, evaluate_esm_methods, prepare_esm_flow_jobs
 from AOA.core.flowshop import FlowShopJob, evaluate_flowshop
 from AOA.core.optimization.models import Job
@@ -63,6 +63,12 @@ SCENARIO_KINDS = {
         "mnożnik czasu",
         1.5,
         "Wolniejsza praca lub usprawnienie zmienia czas obróbki na wskazanym etapie.",
+    ),
+    "machine_outage": ScenarioKind(
+        "Awaria lub przestój maszyny",
+        "czas przestoju [min]",
+        60,
+        "Wskaż maszynę, początek i długość przestoju. Przerwana operacja zachowuje wykonaną pracę i wznawia się po naprawie.",
     ),
     "setup_shift": ScenarioKind(
         "Dłuższe lub krótsze przezbrojenie",
@@ -134,6 +140,7 @@ class ScenarioEvent:
     value: float
     machine: int | None = None
     cause: str = ""
+    start_min: float | None = None
 
     def __post_init__(self):
         if self.kind not in SCENARIO_KINDS:
@@ -158,10 +165,28 @@ class ScenarioEvent:
             raise ValueError("Mnożnik lub dodatkowa strata nie może być ujemna.")
         if self.kind == "block_job" and self.value != 1:
             raise ValueError("Wstrzymanie zlecenia wymaga wartości 1.")
-        if not self.target.strip() and self.kind != "epsilon_shift":
+        if not self.target.strip() and self.kind not in {"epsilon_shift", "machine_outage"}:
             raise ValueError("Wybierz zlecenie, partię albo wszystkie zlecenia (*).")
-        if self.kind not in {"processing_factor", "setup_shift"} and self.machine is not None:
+        if (
+            self.kind not in {"processing_factor", "setup_shift", "machine_outage"}
+            and self.machine is not None
+        ):
             raise ValueError("Wybór maszyny dotyczy czasu obróbki i przezbrojenia.")
+        if self.kind == "machine_outage":
+            if self.machine is None or self.value <= 0:
+                raise ValueError("Wskaż maszynę i dodatni czas trwania przestoju.")
+            if (
+                isinstance(self.start_min, bool)
+                or not isinstance(self.start_min, (int, float))
+                or self.start_min < 0
+                or not isfinite(self.start_min + self.value)
+                or self.start_min + self.value <= self.start_min
+            ):
+                raise ValueError(
+                    "Początek i koniec przestoju muszą być poprawnymi minutami od startu planu."
+                )
+        elif self.start_min is not None:
+            raise ValueError("Moment początku dotyczy przestoju maszyny.")
 
 
 @dataclass(frozen=True)
@@ -277,6 +302,18 @@ def apply_engineering_scenario(
         kind, value = event.kind, event.value
         if event.machine is not None and event.machine > n_machines:
             raise ValueError("Wskazana maszyna nie występuje w tym modelu.")
+        if kind == "machine_outage":
+            changes.append(
+                dict(
+                    kind=kind,
+                    target=f"M{event.machine}",
+                    before=0,
+                    after=value,
+                    start_min=event.start_min,
+                    cause=event.cause,
+                )
+            )
+            continue
         if kind == "epsilon_shift":
             before = epsilon_min
             epsilon_min = _checked(epsilon_min + value, "ε")
@@ -356,7 +393,7 @@ def apply_engineering_scenario(
             else:
                 field = "waste_kg" if kind == "waste_kg" else "changeover_waste_kg"
                 after = _checked(getattr(job, field) + value, "Odpad")
-            before = getattr(job, field)
+            before = before_times if kind == "setup_shift" else getattr(job, field)
             prepared[i] = replace(job, **{field: after})
             if field == "machine_times":
                 prepared[i] = replace(prepared[i], processing_time=sum(after))
@@ -428,6 +465,7 @@ METRICS = {
     "sto": ("Suma opóźnień", "min"),
     "total_tardiness_cost": ("Koszt opóźnień", "j.p."),
     "completion_total": ("Koniec produkcji", "min"),
+    "late_jobs": ("Spóźnione zlecenia", "szt."),
     "sheet_waste_pct": ("Łączny odpad arkuszy", "% jednego arkusza"),
     "sheet_process_loss_pct": ("Strata wskutek błędu", "% jednego arkusza"),
     "sheet_unused_pct": ("Niewykorzystana powierzchnia", "% jednego arkusza"),
@@ -532,6 +570,217 @@ def _job_effects(results: Sequence[dict], jobs: Sequence[Job]) -> tuple[dict, ..
     )
 
 
+def scenario_job_rows(comparison: ScenarioComparison) -> list[dict]:
+    """One row per job and phase, including orders outside the production plan."""
+    before = {job.job_id: job for job in comparison.input_jobs}
+    after = {job.job_id: job for job in comparison.changed_jobs}
+    phases = (("baseline", before), ("unchanged_order", after), ("replanned", after))
+    rows = []
+    for effect in comparison.job_effects:
+        job_id = effect["job_id"]
+        baseline_end = (effect["baseline"] or {}).get("completion_time")
+        for (phase, jobs), plan in zip(phases, comparison.results, strict=True):
+            job = jobs[job_id]
+            step = effect[phase] or {}
+            end = step.get("completion_time")
+            rows.append(
+                dict(
+                    job_id=job_id,
+                    phase=phase,
+                    label=plan["scenario_label"],
+                    deadline_min=job.deadline,
+                    completion_min=end,
+                    completion_delta_min=end - baseline_end
+                    if end is not None and baseline_end is not None
+                    else None,
+                    tardiness_min=step.get("tardiness_positive"),
+                    tardiness_cost=step.get("tardiness_cost"),
+                    ready_min=job.components_ready_h
+                    if job.stock_status != "UNSCHEDULABLE"
+                    else None,
+                    stock_status=job.stock_status,
+                    missing_components=job.missing_components,
+                )
+            )
+    return rows
+
+
+def scenario_operation_rows(comparison: ScenarioComparison) -> list[dict]:
+    """Compare scheduled work by job and machine, with time spent in machine outages."""
+    baseline = {}
+    rows = []
+    for phase, plan in zip(
+        ("baseline", "unchanged_order", "replanned"), comparison.results, strict=True
+    ):
+        outages: dict[int, list[tuple[float, float]]] = {}
+        for window in plan.get("machine_outages", ()):
+            outages.setdefault(window["machine"], []).append(
+                (window["start_min"], window["end_min"])
+            )
+        steps = sorted(
+            (step for step in plan["steps"] if step.get("scheduled")),
+            key=lambda step: (step["machine_id"], step["setup_start"], step["completion_time"]),
+        )
+        previous_end: dict[int, float] = {}
+        for step in steps:
+            job, machine = step["job_id"], step["machine_id"]
+            start, production_start, end = (
+                step["setup_start"],
+                step["start_time"],
+                step["completion_time"],
+            )
+            free_from = min(start, previous_end.get(machine, 0.0))
+            idle_outage = sum(
+                max(0.0, min(start, right) - max(free_from, left))
+                for left, right in outages.get(machine, ())
+            )
+            interruption = sum(
+                max(0.0, min(end, right) - max(start, left))
+                for left, right in outages.get(machine, ())
+            )
+            machine_idle = max(0.0, start - free_from - idle_outage)
+            key = (job, machine)
+            if phase == "baseline":
+                baseline[key] = (start, end, machine_idle)
+            base_start, base_end, base_idle = baseline.get(key, (None, None, None))
+            rows.append(
+                dict(
+                    job_id=job,
+                    machine=machine,
+                    phase=phase,
+                    label=plan["scenario_label"],
+                    start_min=start,
+                    processing_start_min=production_start,
+                    completion_min=end,
+                    start_delta_min=start - base_start if base_start is not None else None,
+                    completion_delta_min=end - base_end if base_end is not None else None,
+                    machine_idle_min=machine_idle,
+                    baseline_machine_idle_min=base_idle,
+                    idle_outage_min=idle_outage,
+                    interruption_min=interruption,
+                    setup_segments=step.get(
+                        "setup_segments", ((start, production_start),) if step["setup_time"] else ()
+                    ),
+                    processing_segments=step.get("processing_segments", ((production_start, end),)),
+                )
+            )
+            previous_end[machine] = end
+    return rows
+
+
+def _machine_outages(events: Sequence[ScenarioEvent]) -> dict[int, list[tuple[float, float]]]:
+    calendars: dict[int, list[tuple[float, float]]] = {}
+    windows = sorted(
+        (event.machine, event.start_min, event.start_min + event.value)
+        for event in events
+        if event.machine is not None and event.start_min is not None
+    )
+    for machine, start, end in windows:
+        slots = calendars.setdefault(machine, [])
+        if slots and start <= slots[-1][1]:
+            slots[-1] = (slots[-1][0], max(end, slots[-1][1]))
+        else:
+            slots.append((start, end))
+    return calendars
+
+
+def _work_segments(
+    ready: float, duration: float, outages: Sequence[tuple[float, float]]
+) -> tuple[list[tuple[float, float]], float]:
+    segments = []
+    for start, end in outages:
+        if end <= ready:
+            continue
+        if ready + duration <= start:
+            break
+        if ready < start:
+            segments.append((ready, start))
+            duration -= start - ready
+        ready = end
+    completion = ready + duration
+    if not isfinite(completion):
+        raise ValueError("Koniec operacji przekracza zakres obliczeń.")
+    if duration:
+        segments.append((ready, completion))
+    return segments, completion
+
+
+def _replay_with_outages(result: dict, calendars: dict[int, list[tuple[float, float]]]) -> dict:
+    """Replay the chosen machine and job order with resumable setups and processing."""
+    machine_ready: dict[int, float] = {}
+    job_ready: dict[str, float] = {}
+    steps = []
+    sto = cost = 0.0
+    for step in result["steps"]:
+        if not step.get("scheduled"):
+            steps.append(step)
+            continue
+        job, machine = step["job_id"], step["machine_id"]
+        outages = calendars.get(machine, ())
+        ready = max(step["setup_start"], machine_ready.get(machine, 0), job_ready.get(job, 0))
+        setup_segments, production_ready = ([], ready)
+        if step["setup_time"]:
+            setup_segments, production_ready = _work_segments(ready, step["setup_time"], outages)
+        processing_segments, completion = _work_segments(
+            production_ready, step["processing_time"], outages
+        )
+        machine_ready[machine] = job_ready[job] = completion
+        tardiness = max(0.0, completion - step["deadline"]) if step["final_operation"] else 0.0
+        penalty = DelayPenalty(step["tardiness_cost_per_min"], step["allowed_tardiness_min"])
+        charge = penalty.charge(completion, step["deadline"]) if step["final_operation"] else 0.0
+        sto += tardiness
+        cost += charge
+        steps.append(
+            {
+                **step,
+                "start_time": processing_segments[0][0],
+                "setup_start": setup_segments[0][0]
+                if setup_segments
+                else processing_segments[0][0],
+                "completion_time": completion,
+                "setup_segments": setup_segments,
+                "processing_segments": processing_segments,
+                "tardiness_positive": tardiness,
+                "chargeable_tardiness_min": max(0.0, tardiness - penalty.grace_min),
+                "tardiness_cost": charge,
+            }
+        )
+    if not isfinite(sto) or not isfinite(cost):
+        raise ValueError("Suma opóźnień lub kosztów przekracza zakres obliczeń.")
+    updated = {
+        **result,
+        "steps": steps,
+        "sto": sto,
+        "total_tardiness_cost": cost,
+        "completion_total": max(machine_ready.values(), default=0.0),
+        "machine_outages": [
+            dict(machine=machine, start_min=start, end_min=end)
+            for machine, slots in calendars.items()
+            for start, end in slots
+        ],
+        "optimality_status": "PARTIAL_PLAN" if result.get("blocked_jobs") else "FIXED_ORDER",
+        "search_status": "Odtworzenie ustalonej kolejności z kalendarzem przestojów",
+    }
+    for key in (
+        "flowshop_solution",
+        "risk_summary",
+        "risk_machine_summary",
+        "risk_validation_summary",
+        "risk_validation_role",
+        "risk_profiles",
+        "risk_candidate_count",
+        "admitted_optimality_status",
+        "sto_gap_min",
+        "cost_gap",
+        "waste_gap_kg",
+        "search_stop_reason",
+    ):
+        updated.pop(key, None)
+    if updated.get("sto_limit_min") is not None:
+        updated["within_sto_limit"] = sto <= updated["sto_limit_min"] + 1e-9
+    return updated
+
+
 def compare_engineering_scenario(
     jobs: Sequence[Job],
     scenario: EngineeringScenario,
@@ -547,6 +796,10 @@ def compare_engineering_scenario(
 ) -> ScenarioComparison:
     if method not in ESM_METHODS or objective not in OBJECTIVES:
         raise ValueError("Wybierz dostępną metodę i kryterium.")
+    if method == "ROBUST_MC" and objective == "waste":
+        raise ValueError(
+            "Robust Monte Carlo obsługuje STO i koszt. Dla odpadu arkuszy wybierz metodę deterministyczną."
+        )
     _checked(epsilon_min, "ε")
     if objective != "waste" and any(e.kind == "epsilon_shift" for e in scenario.events):
         raise ValueError("Zmiana ε dotyczy kryterium Odpad arkuszy.")
@@ -567,7 +820,12 @@ def compare_engineering_scenario(
         n_machines=n_machines, objective=objective, time_limit_s=time_limit_s, max_states=max_states
     )
     baseline = _plan(baseline_jobs, method, time_mode=time_mode, epsilon_min=epsilon_min, **options)
-    replanned = _plan(changed, method, time_mode="file", epsilon_min=changed_epsilon, **options)
+    only_outages = all(event.kind == "machine_outage" for event in scenario.events)
+    replanned = (
+        baseline
+        if only_outages
+        else _plan(changed, method, time_mode="file", epsilon_min=changed_epsilon, **options)
+    )
     # Preserve baseline priorities, even if admission changes after a new BOM allocation.
     ids = list(dict.fromkeys([*baseline["order"], *(j.job_id for j in changed)]))
     by_id = {j.job_id: j for j in changed}
@@ -591,17 +849,45 @@ def compare_engineering_scenario(
         search_status="Ocena zachowanej kolejności; bez optymalizacji",
     )
     _gate(fixed, changed)
+    calendars = _machine_outages(scenario.events)
+    if calendars:
+        fixed = _replay_with_outages(fixed, calendars)
+        replanned = _replay_with_outages(replanned, calendars)
     for result, label in zip(
         (baseline, fixed, replanned),
-        ("Plan bazowy", "Zdarzenie, stara kolejność", "Zdarzenie, nowy plan"),
+        (
+            "Plan bazowy",
+            "Awaria, bazowa kolejność",
+            "Awaria, ta sama kolejność" if only_outages else "Awaria, kolejność z nowych danych",
+        )
+        if calendars
+        else ("Plan bazowy", "Zdarzenie, stara kolejność", "Zdarzenie, nowy plan"),
         strict=True,
     ):
         result["scenario_label"] = label
+        result["late_jobs"] = sum(
+            step.get("final_operation", False) and step["tardiness_positive"] > 1e-9
+            for step in result["steps"]
+        )
     explanations = [
         "Skutek zdarzenia = stara kolejność po zmianie − plan bazowy. Skutek ponownego planowania = nowy plan − stara kolejność po zmianie.",
         "Porównujemy założenia przed rozpoczęciem produkcji; nie jest to wznowienie pracy od minuty awarii.",
     ]
+    if calendars:
+        explanations = [
+            "Przestój blokuje maszynę w zadanym przedziale czasu. Obróbka i przezbrojenie wznawiają się z pozostałym czasem. Kolejna operacja czeka na zwolnienie maszyny i zakończenie poprzedniego etapu.",
+            "Obie kolejności są ustalane przed awarią. Jeżeli wariant zmienia też inne dane, trzecia kolumna pokazuje kolejność wybraną dla tych danych przed nałożeniem przestoju. Sama awaria nie zmienia kolejności.",
+        ]
+        explanations.extend(
+            f"M{machine}: przestój od {start:g} do {end:g} min."
+            for machine, slots in calendars.items()
+            for start, end in slots
+        )
     for event in scenario.events:
+        if event.kind == "machine_outage":
+            if event.cause:
+                explanations.append(f"M{event.machine}: {event.cause}")
+            continue
         explanations.append(
             f"{event.cause or SCENARIO_KINDS[event.kind].description} [{SCENARIO_KINDS[event.kind].label}; {event.target}; {event.value:g} {SCENARIO_KINDS[event.kind].unit}]"
         )
@@ -619,13 +905,15 @@ def compare_engineering_scenario(
         )
     if objective == "waste":
         explanations.append(
-            "Próg STOmin + ε wyznaczono osobno dla nowych danych. Zachowana kolejność może przekroczyć ten próg; jest wtedy oznaczona jako niedopuszczalna."
+            "Przestój może spowodować przekroczenie nominalnego limitu STO. Zużycie arkuszy wynika z przyjętej kolejności."
+            if calendars
+            else "Próg STOmin + ε wyznaczono osobno dla nowych danych. Zachowana kolejność może przekroczyć ten próg; jest wtedy oznaczona jako niedopuszczalna."
         )
     if method != "MOPT":
         explanations.append(
             "Ponowne uruchomienie heurystyki nie gwarantuje poprawy każdego wskaźnika ani znalezienia optimum."
         )
-    if baseline["scheduled_order"] == replanned["scheduled_order"]:
+    if not calendars and baseline["scheduled_order"] == replanned["scheduled_order"]:
         explanations.append(
             "Wybrana metoda zachowała tę samą kolejność. Zmiana wskaźników pochodzi ze zmienionych danych i gotowości, a nie z przestawienia zleceń."
         )
@@ -644,11 +932,17 @@ def compare_engineering_scenario(
         explanations.append(
             "Strata materiału nie wydłuża automatycznie operacji. Jeżeli błąd powoduje także dodatkową obróbkę, dodaj zdarzenie zmiany wydajności. Koszt w tabeli pozostaje karą za opóźnienie."
         )
-        if fixed.get("sheet_waste_pct") == baseline.get("sheet_waste_pct"):
+        if (
+            "sheet_waste_pct" in fixed
+            and "sheet_waste_pct" in baseline
+            and fixed["sheet_waste_pct"] == baseline["sheet_waste_pct"]
+            and fixed["sheet_process_loss_pct"] > baseline["sheet_process_loss_pct"]
+            and set(fixed["scheduled_order"]) == set(baseline["scheduled_order"])
+        ):
             explanations.append(
                 "Łączny odpad nie wzrósł: strata procesu zużyła powierzchnię, która wcześniej pozostałaby niewykorzystana. Zmieniła się struktura odpadu, a nie liczba arkuszy."
             )
-    if method == "ROBUST_MC":
+    if method == "ROBUST_MC" and not calendars:
         explanations.append(
             "Wskaźniki porównania i Gantty dotyczą harmonogramu nominalnego. Monte Carlo wybiera kolejność na podstawie własnej symulacji ryzyka; stara kolejność nie otrzymuje nowej oceny probabilistycznej."
         )
@@ -689,6 +983,8 @@ def build_scenario_presets(
     jobs: Sequence[Job], component_case: EngineeringComponentCase | None = None
 ) -> tuple[EngineeringScenario, ...]:
     """Small, explicit causes, each starting independently from the baseline."""
+    if component_case is not None:
+        jobs = prepare_component_queue(replace(component_case, jobs=tuple(jobs))).jobs
     active = [j for j in jobs if j.stock_status != "UNSCHEDULABLE"]
     target = max(active or list(jobs), key=lambda j: j.processing_time).job_id
     presets = []
@@ -743,11 +1039,19 @@ def build_scenario_presets(
     ]
     by_id = {j.job_id: j for j in jobs}
     for name, kind, value, cause in definitions:
+        if kind == "ready_shift" and not active:
+            continue
         if kind == "deadline_shift" and by_id[target].deadline + value <= 0:
             value = -by_id[target].deadline / 2
         presets.append(
             EngineeringScenario(name, (ScenarioEvent(kind, target, value, cause=cause),))
         )
+    presets.append(
+        EngineeringScenario(
+            "Przestój M1 od 10. minuty",
+            (ScenarioEvent("machine_outage", "", 15, machine=1, start_min=10),),
+        )
+    )
     sheet_candidates = [
         j
         for j in active
@@ -756,10 +1060,8 @@ def build_scenario_presets(
     ]
     if sheet_candidates:
         job = max(sheet_candidates, key=lambda j: j.processing_time)
-        for value in (5, 10, 20):
-            loss = min(
-                value, 100 - getattr(job, "sheet_area_pct", 0) - getattr(job, "sheet_loss_pct", 0)
-            )
+        remaining = 100 - getattr(job, "sheet_area_pct", 0) - getattr(job, "sheet_loss_pct", 0)
+        for loss in dict.fromkeys(min(value, remaining) for value in (5, 10, 20)):
             presets.append(
                 EngineeringScenario(
                     f"Błąd maszyny — strata {loss:g}% arkusza",
@@ -892,7 +1194,11 @@ def comparison_payload(comparison: ScenarioComparison) -> dict:
         },
         job_effects=list(comparison.job_effects),
         component_inputs=comparison.component_inputs,
-        experiment_scope="before_production",
+        experiment_scope=(
+            "fixed_order_outage_replay"
+            if comparison.unchanged_order.get("machine_outages")
+            else "before_production"
+        ),
     )
 
 
@@ -908,13 +1214,7 @@ def build_cumulative_scenarios(scenario: EngineeringScenario) -> tuple[Engineeri
 
 def sensitivity_transitions(rows: Sequence[dict]) -> list[str]:
     comparisons = [row["comparison"] for row in rows if row.get("status") == "OK"]
-    if len(comparisons) < 2 or any(len(c.scenario.events) != 1 for c in comparisons):
-        return []
-    events = [c.scenario.events[0] for c in comparisons]
-    if (
-        len({(e.kind, e.target, e.machine) for e in events}) != 1
-        or len({e.value for e in events}) < 2
-    ):
+    if not is_sensitivity_series(comparisons):
         return []
     ordered = sorted(comparisons, key=lambda c: c.scenario.events[0].value)
     lines = []
@@ -926,6 +1226,8 @@ def sensitivity_transitions(rows: Sequence[dict]) -> list[str]:
             changes.append("liczba arkuszy")
         if left.replanned["unscheduled_count"] != right.replanned["unscheduled_count"]:
             changes.append("liczba niezaplanowanych zleceń")
+        if left.replanned.get("within_sto_limit") != right.replanned.get("within_sto_limit"):
+            changes.append("spełnienie limitu STO")
         if changes:
             lines.append(
                 f"Między sprawdzonymi wartościami {left.scenario.events[0].value:g} i {right.scenario.events[0].value:g} zmienia się: {', '.join(changes)}. To przedział, nie dokładnie wyznaczony próg."
@@ -935,6 +1237,18 @@ def sensitivity_transitions(rows: Sequence[dict]) -> list[str]:
             "W sprawdzonych punktach nie zmieniły się kolejność, liczba arkuszy ani kompletność planu. Czasy i koszty mogą nadal zmieniać się liczbowo."
         )
     return lines
+
+
+def is_sensitivity_series(comparisons: Sequence[ScenarioComparison]) -> bool:
+    if len(comparisons) < 2 or any(len(c.scenario.events) != 1 for c in comparisons):
+        return False
+    events = [c.scenario.events[0] for c in comparisons]
+    return (
+        len({(c.method, c.objective, c.epsilon_before) for c in comparisons}) == 1
+        and all(c.input_jobs == comparisons[0].input_jobs for c in comparisons)
+        and len({(e.kind, e.target, e.machine, e.start_min) for e in events}) == 1
+        and len({e.value for e in events}) > 1
+    )
 
 
 @dataclass(frozen=True)
@@ -1196,6 +1510,7 @@ class TeachingExperiment:
     scenarios: tuple[EngineeringScenario, ...]
     values: tuple[float, ...] = ()
     methods: tuple[str, ...] = ("MT", "MO")
+    epsilon_min: float = 10
 
 
 def teaching_experiments() -> tuple[TeachingExperiment, ...]:
@@ -1298,6 +1613,263 @@ def teaching_experiments() -> tuple[TeachingExperiment, ...]:
                             2,
                             cause="Jednocześnie obowiązuje dwukrotna stawka kary.",
                         ),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "outage_transfer",
+            "5. Ta sama awaria na M1 i M2",
+            "what_if/05_outage_transfer/whatif_outage_transfer.csv",
+            2,
+            "MT",
+            "sto",
+            "Co przesunie się po zatrzymaniu M1 albo M2 w minutach 8–11? Jak działa nakładanie awarii?",
+            "Plan bazowy kończy się w 16 min. Przestój M1 przesuwa koniec do 19 min; na M2 mieści się w wolnym czasie. Okna 8–11 i 10–13 na M1 dają 5 min niedostępności.",
+            "scenarios",
+            (
+                EngineeringScenario(
+                    "M1, od 8 do 11 min",
+                    (ScenarioEvent("machine_outage", "", 3, machine=1, start_min=8),),
+                ),
+                EngineeringScenario(
+                    "M2, od 8 do 11 min",
+                    (ScenarioEvent("machine_outage", "", 3, machine=2, start_min=8),),
+                ),
+                EngineeringScenario(
+                    "M1, nakładanie dwóch przestojów",
+                    (
+                        ScenarioEvent("machine_outage", "", 3, machine=1, start_min=8),
+                        ScenarioEvent("machine_outage", "", 3, machine=1, start_min=10),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "outage_delivery",
+            "6. Późna dostawa i przestój M2",
+            "what_if/06_outage_delivery/whatif_outage_delivery.csv",
+            2,
+            "MT",
+            "sto",
+            "Czy przestój M2 w minutach 5–7 wciąż opóźni Z2, jeśli jego komplet przyjedzie dwie minuty później?",
+            "Suma opóźnień to 0 min bazowo, 1 min dla samej awarii oraz 3 min dla samej dostawy i dla obu zdarzeń razem. Po zmianie dostawy Z2 trafia na M2 po jej uruchomieniu.",
+            "interactions",
+            (
+                EngineeringScenario(
+                    "Przestój M2 i dostawa +2 min",
+                    (
+                        ScenarioEvent("machine_outage", "", 2, machine=2, start_min=5),
+                        ScenarioEvent("lot_delay", "DELIVERY", 2),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "setup_outage",
+            "7. Awaria w trakcie przezbrojenia",
+            "what_if/01_process/whatif_process.csv",
+            1,
+            "MT",
+            "sto",
+            "Co dzieje się z częściowo wykonanym przezbrojeniem Z2 po awarii M1?",
+            "Przy awarii 9–12 min przezbrojenie Z2 trwa od 8 do 9 i od 12 do 12,8 min. Koniec planu przesuwa się z 33,05 do 36,05 min. Przestój po 40. minucie nie wpływa na plan.",
+            "scenarios",
+            (
+                EngineeringScenario(
+                    "Awaria w trakcie przezbrojenia Z2",
+                    (ScenarioEvent("machine_outage", "", 3, machine=1, start_min=9),),
+                ),
+                EngineeringScenario(
+                    "Awaria po zakończeniu planu",
+                    (ScenarioEvent("machine_outage", "", 3, machine=1, start_min=40),),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "advanced_delivery_outage",
+            "8. Wcześniejsza dostawa wpada w okno awarii",
+            "two_stage/02_delivery/02_delivery.csv",
+            1,
+            "MT",
+            "sto",
+            "Czy przyspieszenie dostawy o 10 min daje pełną korzyść, jeśli M1 stoi od 20. do 25. minuty?",
+            "Bazowy koniec to 37 min. Sama awaria go nie przesuwa. Sama wcześniejsza dostawa skraca plan do 27 min. Przy obu zdarzeniach plan kończy się w 32 min, a STO wynosi 26 min zamiast 16 min po samej zmianie dostawy.",
+            "interactions",
+            (
+                EngineeringScenario(
+                    "Przyspieszenie dostawy i awaria M1",
+                    (
+                        ScenarioEvent("lot_delay", "DELIVERY", -10),
+                        ScenarioEvent("machine_outage", "", 5, machine=1, start_min=20),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "restored_job_outages",
+            "9. Z3 wraca do planu przed awarią",
+            "what_if/02_recovery/whatif_recovery.csv",
+            2,
+            "MT",
+            "sto",
+            "Po dostarczeniu części X dla Z3, która maszyna ogranicza odbudowany plan w oknie 16–20 min?",
+            "Po uzupełnieniu X wykonujemy 5 zamiast 4 zleceń. Nowy plan kończy się w 32,6 min. Przy przestoju M1 koniec to 36,6 min i STO 19,1 min. Przy tym samym przestoju M2 koniec i STO pozostają odpowiednio 32,6 i 7,1 min.",
+            "scenarios",
+            (
+                EngineeringScenario(
+                    "Uzupełnienie X bez awarii",
+                    (ScenarioEvent("lot_quantity_add", "MISSING_X", 1),),
+                ),
+                EngineeringScenario(
+                    "Uzupełnienie X i awaria M1",
+                    (
+                        ScenarioEvent("lot_quantity_add", "MISSING_X", 1),
+                        ScenarioEvent("machine_outage", "", 4, machine=1, start_min=16),
+                    ),
+                ),
+                EngineeringScenario(
+                    "Uzupełnienie X i awaria M2",
+                    (
+                        ScenarioEvent("lot_quantity_add", "MISSING_X", 1),
+                        ScenarioEvent("machine_outage", "", 4, machine=2, start_min=16),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "epsilon_admission",
+            "10. Kiedy MOpt i MZO mieszczą się w limicie?",
+            "two_stage/05_tradeoff/05_tradeoff.csv",
+            1,
+            "MT",
+            "waste",
+            "Jak wzrost ε zmienia dopuszczalność kolejności MT, MO i MZO oraz próg oszczędności arkusza?",
+            "Minimum STO wynosi 80 min. Przy ε=9 MOpt potrzebuje 3 arkuszy, przy ε=10 wystarczą 2. MO mieści się wtedy w limicie, a MZO uzyskuje 2 arkusze przy STO 260 min i wchodzi do rankingu dopiero przy ε=180.",
+            "leaders",
+            (EngineeringScenario("Zmiana limitu ε", (ScenarioEvent("epsilon_shift", "*", 10),)),),
+            values=(0, 9, 10, 20, 179, 180),
+            methods=("MT", "MO", "MZO"),
+            epsilon_min=0,
+        ),
+        TeachingExperiment(
+            "grace_outage",
+            "11. Tolerancja kary podczas awarii",
+            "what_if/04_leaders/whatif_leaders.csv",
+            1,
+            "MT",
+            "cost",
+            "Czy dodatkowe 8 min tolerancji kary dla Z1 powoduje, że zlecenia kończą się wcześniej?",
+            "Awaria M1 od 3. do 7. minuty przesuwa koniec z 23 do 27 min. STO wynosi 30 min z tolerancją i bez niej, a koszt spada z 30 do 22 j.p. Sama tolerancja daje koszt 10 j.p. przy STO 14 min.",
+            "interactions",
+            (
+                EngineeringScenario(
+                    "Tolerancja Z1 i awaria M1",
+                    (
+                        ScenarioEvent("grace_shift", "Z1", 8),
+                        ScenarioEvent("machine_outage", "", 4, machine=1, start_min=3),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "scrap_threshold",
+            "12. Ułamek procenta i dodatkowy arkusz",
+            "what_if/01_process/whatif_process.csv",
+            1,
+            "MOPT",
+            "waste",
+            "Co zmienia wzrost straty Z2 z 20 do 20,01% powierzchni arkusza?",
+            "Przy ε=0 zużycie rośnie z 2 do 3 arkuszy. Przy stracie 20,01% i ε=4,8 min MOpt przestawia Z3 przed Z2, wraca do 2 arkuszy i osiąga STO 4,8 min.",
+            "scenarios",
+            (
+                EngineeringScenario("Strata 20%, ε=0", (ScenarioEvent("sheet_loss", "Z2", 20),)),
+                EngineeringScenario(
+                    "Strata 20,01%, ε=0", (ScenarioEvent("sheet_loss", "Z2", 20.01),)
+                ),
+                EngineeringScenario(
+                    "Strata 20,01%, ε=4,8 min",
+                    (
+                        ScenarioEvent("sheet_loss", "Z2", 20.01),
+                        ScenarioEvent("epsilon_shift", "*", 4.8),
+                    ),
+                ),
+            ),
+            epsilon_min=0,
+        ),
+        TeachingExperiment(
+            "stock_coverage",
+            "13. Krótszy plan po utracie materiału",
+            "two_stage/04_shared/04_shared.csv",
+            2,
+            "MT",
+            "sto",
+            "Co się kryje pod spadkiem STO do zera, gdy znika dostawa albo cały zapas?",
+            "Bazowo dopuszczone są 3 z 4 zleceń (STO 34 min). Bez dostawy zostaje 1 zlecenie, bez obu partii 0. Oba warianty pokazują STO 0. Dodatkowa sztuka w dostawie dopuszcza wszystkie 4 zlecenia przy STO 49 min.",
+            "scenarios",
+            (
+                EngineeringScenario(
+                    "Dostawa nie przyjeżdża", (ScenarioEvent("lot_quantity", "DELIVERY", 0),)
+                ),
+                EngineeringScenario(
+                    "Brak pierwszej i drugiej partii",
+                    (
+                        ScenarioEvent("lot_quantity", "NOW", 0),
+                        ScenarioEvent("lot_quantity", "DELIVERY", 0),
+                    ),
+                ),
+                EngineeringScenario(
+                    "Dostawa z jedną dodatkową sztuką",
+                    (ScenarioEvent("lot_quantity_add", "DELIVERY", 1),),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "simultaneous_outages",
+            "14. Równoczesny przestój dwóch maszyn",
+            "what_if/03_bottleneck/whatif_bottleneck.csv",
+            2,
+            "MT",
+            "sto",
+            "Czy równoczesna awaria M1 i M2 od 1. do 7. minuty sumuje skutki dwóch oddzielnych przestojów?",
+            "Koniec bazowy to 42 min. Sama awaria M1 przesuwa go do 48 min, a sama awaria M2 do 47 min. Razem plan kończy się w 48 min. Efekt wspólny dla STO wynosi −20 min, bo M2 po awarii i tak czeka na Z1 z M1.",
+            "interactions",
+            (
+                EngineeringScenario(
+                    "Jednoczesna awaria od 1. do 7. minuty",
+                    (
+                        ScenarioEvent("machine_outage", "", 6, machine=1, start_min=1),
+                        ScenarioEvent("machine_outage", "", 6, machine=2, start_min=1),
+                    ),
+                ),
+            ),
+        ),
+        TeachingExperiment(
+            "same_finish_more_late",
+            "15. Ten sam koniec, więcej opóźnień",
+            "what_if/02_recovery/whatif_recovery.csv",
+            2,
+            "MT",
+            "sto",
+            "Czy awaria może pogorszyć terminowość pojedynczego zlecenia, mimo że cały plan kończy się tak samo?",
+            "Po uzupełnieniu X pełny plan kończy się w 32,6 min przy STO 7,1 min. Przestój 4–8 min na M1 podnosi STO do 8,9 min, a ten sam przestój na M2 do 8 min. Koniec planu w obu wariantach pozostaje w 32,6 min.",
+            "scenarios",
+            (
+                EngineeringScenario(
+                    "Pełny plan bez awarii", (ScenarioEvent("lot_quantity_add", "MISSING_X", 1),)
+                ),
+                EngineeringScenario(
+                    "Pełny plan, awaria M1 od 4 do 8 min",
+                    (
+                        ScenarioEvent("lot_quantity_add", "MISSING_X", 1),
+                        ScenarioEvent("machine_outage", "", 4, machine=1, start_min=4),
+                    ),
+                ),
+                EngineeringScenario(
+                    "Pełny plan, awaria M2 od 4 do 8 min",
+                    (
+                        ScenarioEvent("lot_quantity_add", "MISSING_X", 1),
+                        ScenarioEvent("machine_outage", "", 4, machine=2, start_min=4),
                     ),
                 ),
             ),

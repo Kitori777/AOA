@@ -14,7 +14,7 @@ from unittest.mock import patch
 import customtkinter as ctk
 from PIL import ImageGrab
 
-from AOA.core.engineering_scenarios import SCENARIO_KINDS
+from AOA.core.engineering_scenarios import SCENARIO_KINDS, scenario_metric_rows
 from AOA.core.esm_costs import OBJECTIVES
 from AOA.gui.pages.engineering_mode_page import EngineeringModePage
 
@@ -62,7 +62,9 @@ def main(preview=False):
         assert window is not None
         result(window, window.run_one)
         assert window.comparison.method == "MT"
-        assert len(window.metrics_tree.get_children()) == 9
+        assert len(window.metrics_tree.get_children()) == len(
+            scenario_metric_rows(window.comparison)
+        )
         assert len(window.jobs_tree.get_children()) == 4
         assert len(window.figure.axes) == 4
         window.value_var.set("50")
@@ -110,6 +112,8 @@ def main(preview=False):
                 "porownanie.json",
                 "wskazniki.csv",
                 "zmiany.csv",
+                "zlecenia.csv",
+                "operacje.csv",
                 "gantty.png",
                 "gantty.svg",
                 "przeglad_przyczyn.json",
@@ -187,7 +191,9 @@ def main(preview=False):
         page.whatif_button.invoke()
         window = page.whatif_window
         result(window, window.run_one)
-        assert len(window.metrics_tree.get_children()) == 9
+        assert len(window.metrics_tree.get_children()) == len(
+            scenario_metric_rows(window.comparison)
+        )
         record.update(
             cumulative_steps=3, cancellation="PASS", close_while_busy="PASS", reopen="PASS"
         )

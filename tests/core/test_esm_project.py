@@ -81,7 +81,7 @@ def test_esm_rejects_algorithms_outside_engineering_mode() -> None:
 def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     scenarios = list_esm_scenarios("data/esm")
 
-    assert len(scenarios) == 31
+    assert len(scenarios) == 33
     assert all(
         s.path.name == "esm_jobs.csv"
         or "article" in s.path.parts
@@ -96,6 +96,8 @@ def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     assert "300 zamiast 330" in scenarios[1].label
     assert scenarios[0].path.name == "esm_jobs.csv"
     assert scenarios[0].machine_count == 1
+    outages = [s for s in scenarios if s.path.name.startswith("whatif_outage_")]
+    assert len(outages) == 2 and all(s.machine_count == 2 for s in outages)
 
 
 def test_replaced_example_supplies_explicit_three_stage_times() -> None:

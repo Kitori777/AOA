@@ -6,6 +6,8 @@ import csv
 import time
 from concurrent.futures import Future
 from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import customtkinter as ctk
@@ -288,6 +290,23 @@ def main() -> None:
         theory._set_family("mh")
         assert comparison.winfo_manager() == ""
         assert theory.animation.winfo_manager() == "grid"
+        # Gantt must reject a cached plan if a supplier updates the inventory on disk.
+        with TemporaryDirectory() as temporary:
+            source_dir = DATA_DIR / "esm" / "what_if" / "06_outage_delivery"
+            copy_dir = Path(temporary)
+            for name in ("whatif_outage_delivery.csv", "bom.csv", "inventory.csv"):
+                copy2(source_dir / name, copy_dir / name)
+            page.path_var.set(str(copy_dir / "whatif_outage_delivery.csv"))
+            page.load_selected_data()
+            page.run_analysis()
+            wait_until(lambda: bool(page.results))
+            inventory = copy_dir / "inventory.csv"
+            with inventory.open("a", encoding="utf-8") as stream:
+                stream.write("EXTRA,SPEC,1,10\n")
+            before = len(gantt_windows)
+            page.show_gantt()
+            assert len(gantt_windows) == before
+            assert page._source_dirty and not page.results and "Wczytaj" in page.status_var.get()
         assert {path: path.read_bytes() for path in (DATA_DIR / "esm").rglob("*.csv")} == csv_before
         assert not callback_errors, callback_errors
         print(

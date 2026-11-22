@@ -1,0 +1,4 @@
+zlecenie,produkt_id,ilosc_szt,czas_m1_min,termin_min,koszt_opoznienia_na_min,dopuszczalne_opoznienie_min,powierzchnia_arkusza_pct
+Z1,P1,1,4,6,1,0,20
+Z2,P2,1,5,10,1,0,20
+Z3,P3,1,25,12,50,0,20

@@ -12,8 +12,9 @@
 | [Minimalizacja odpadu](engineering-waste.md) | MOpt-ε, arkusze, limit STO i odtworzenie MPER 2014. |
 | [Dwie kolejki w trybie inżynierskim](engineering-components.md) | BOM, rezerwacje, dostawy, małe przykłady i wyniki częściowe. |
 | [Analiza co jeśli](engineering-what-if.md) | Przyczyny zmian, dowolny algorytm, dostawy, straty procesu i wrażliwość wyników. |
+| [Lekcje 7–15 w trybie inżynierskim](engineering-variants.md) | Parametry i wyniki przestojów, dostaw, tolerancji kary i zużycia arkuszy. |
 | [Osiem przypadków do pracy inżynierskiej](engineering-cases.md) | Cel przykładów, ograniczenia porównań i odtwarzanie raportu. |
-| [Dane ESM i artykuły](../data/esm/README.md) | Główny CSV, 21 przykładów ze źródeł, pięć demonstracji dwóch kolejek i cztery zestawy co jeśli. |
+| [Dane ESM i artykuły](../data/esm/README.md) | Punkt wejścia do danych w programie, przykładów „Co jeśli” i przypadków granicznych. |
 | [Materiały źródłowe](../data/esm/article/sources/README.md) | Pięć dokumentów, powiązania z danymi i różnice względem oryginałów. |
 | [Raporty, drzewa i Gantty](../output/README.md) | Lokalnie zapisane wyniki oraz obrazy porównania 2 × 2. |
 

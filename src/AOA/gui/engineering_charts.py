@@ -81,34 +81,58 @@ def _draw_gantt(
     distant_deadlines = [
         row for row in rows if row["final_operation"] and float(row["deadline"]) > shown_end
     ]
+    timed_steps = {
+        (step["job_id"], f"M{step['machine_id']}"): step
+        for step in result["steps"]
+        if "processing_segments" in step
+    }
+    for window in result.get("machine_outages", []):
+        y = machine_y[f"M{window['machine']}"]
+        left, right = window["start_min"], window["end_min"]
+        axis.barh(
+            y,
+            right - left,
+            left=left,
+            height=0.54,
+            color="#451a1a",
+            edgecolor="#f87171",
+            hatch="xx",
+        )
     for row in rows:
         start = float(row["start"])
         duration = float(row["duration"])
         setup = float(row.get("setup", 0.0))
         y = machine_y[str(row["machine"])]
         color = job_colors[str(row["job_id"])]
-        if setup > 0:
+        timed = timed_steps.get((row["job_id"], row["machine"]))
+        setups = timed["setup_segments"] if timed else [(max(0.0, start - setup), start)]
+        processing = timed["processing_segments"] if timed else [(start, start + duration)]
+        for left, right in setups:
+            if right <= left:
+                continue
             axis.barh(
                 y,
-                setup,
-                left=max(0.0, start - setup),
+                right - left,
+                left=left,
                 height=0.42,
                 color="#64748b",
                 edgecolor="#cbd5e1",
                 hatch="//",
                 alpha=0.8,
             )
-        axis.barh(
-            y,
-            duration,
-            left=start,
-            height=0.42,
-            color=color,
-            edgecolor="#ef4444" if float(row["tardiness"]) > 0 else "#e5eef9",
-            linewidth=2 if float(row["tardiness"]) > 0 else 1,
-        )
+        for left, right in processing:
+            axis.barh(
+                y,
+                right - left,
+                left=left,
+                height=0.42,
+                color=color,
+                edgecolor="#ef4444" if float(row["tardiness"]) > 0 else "#e5eef9",
+                linewidth=2 if float(row["tardiness"]) > 0 else 1,
+            )
+        left, right = max(processing, key=lambda segment: segment[1] - segment[0])
         axis.text(
-            start + duration / 2,
+            (left + right) / 2,
             y,
             str(row["job_id"]),
             ha="center",
@@ -116,7 +140,7 @@ def _draw_gantt(
             color="white",
             fontweight="bold",
             fontsize=8,
-            rotation=90 if duration < horizon_value * (0.04 if compact else 0.025) else 0,
+            rotation=90 if right - left < horizon_value * (0.04 if compact else 0.025) else 0,
         )
         if row["final_operation"]:
             axis.axvline(float(row["deadline"]), color=color, linestyle=":", alpha=0.35)

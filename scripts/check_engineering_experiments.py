@@ -1,4 +1,4 @@
-"""Native checks of four teaching experiments, drill-down and complete exports."""
+"""Native checks of the teaching experiments, drill-down and complete exports."""
 
 from __future__ import annotations
 
@@ -16,6 +16,14 @@ from report_engineering_scenarios import verify
 
 from AOA.core.engineering_scenarios import EventInteractionComparison, MethodSweepComparison
 from AOA.gui.pages.engineering_mode_page import EngineeringModePage
+
+INTERACTION_COSTS = {
+    "interaction": -300,
+    "outage_delivery": -1,
+    "advanced_delivery_outage": 10,
+    "grace_outage": -4,
+    "simultaneous_outages": -20,
+}
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,7 +74,8 @@ def main():
             assert child.suite_rows, child.status_var.get()
             assert child.n_machines == experiment.machines
             assert parent.jobs == original
-            assert child.study_tree.get_children()
+            assert child.study_tree.get_children(), (experiment.key, child.status_var.get())
+            assert child._analysis_options()["epsilon_min"] == experiment.epsilon_min
             for row in child.suite_rows:
                 if "comparison" in row:
                     verify(row["comparison"], experiment.machines)
@@ -91,13 +100,31 @@ def main():
                     ("MT",),
                 ]
                 assert len(child.series_figure.axes[0].lines) == 3
-            else:
+            elif experiment.key == "outage_transfer":
+                assert [
+                    r["comparison"].replanned["completion_total"] for r in child.suite_rows
+                ] == [19, 16, 21]
+            elif experiment.analysis == "interactions":
                 assert isinstance(result, EventInteractionComparison)
+                expected = INTERACTION_COSTS[experiment.key]
                 assert all(
-                    r["interaction"] == -300
+                    r["interaction"] == expected
                     for r in result.metrics
                     if r["metric"] == "total_tardiness_cost"
                 )
+            elif experiment.key == "epsilon_admission":
+                assert isinstance(result, MethodSweepComparison)
+                assert result.methods == ("MT", "MO", "MZO")
+                assert result.points[0]["reference_score"] == 120
+                assert result.points[-1]["leaders"] == ("MO", "MZO")
+                assert child.leader_methods_var.get() == "MT, MO, MZO"
+            elif experiment.key == "scrap_threshold":
+                assert "sheets1" in child.study_tree.cget("columns")
+                assert [r["comparison"].replanned["sheets_used"] for r in child.suite_rows] == [
+                    2,
+                    3,
+                    2,
+                ]
             with TemporaryDirectory(dir=ROOT / "tmp") as temporary:
                 with patch(
                     "AOA.gui.engineering_scenarios.filedialog.askdirectory", return_value=temporary
@@ -120,13 +147,17 @@ def main():
                         exported_rows = list(csv.DictReader(handle, delimiter=";"))
                     if isinstance(result, EventInteractionComparison):
                         cost_rows = [r for r in exported_rows if r["wskaznik"] == "Koszt opóźnień"]
+                        expected = INTERACTION_COSTS[experiment.key]
                         assert len(cost_rows) == 2 and all(
-                            float(r["efekt_wspolny_I"].replace(",", ".")) == -300 for r in cost_rows
+                            float(r["efekt_wspolny_I"].replace(",", ".")) == expected
+                            for r in cost_rows
                         )
-                    else:
+                    elif experiment.key == "leader_change":
                         assert exported_rows[0]["liderzy"] == "MO"
                         assert exported_rows[2]["liderzy"] == "MT, MO"
                         assert float(exported_rows[0]["wynik"].replace(",", ".")) == 7.25
+                    else:
+                        assert exported_rows[-1]["liderzy"] == "MO, MZO"
             # Inspect a real row after analysis; traces must not discard the full analysis.
             child.suite_tree.selection_set("0")
             settle()

@@ -632,13 +632,23 @@ class EngineeringModePage(ctk.CTkFrame):
             return False
         if not self.jobs:
             self.load_selected_data()
-        if self.jobs and self._loaded_sources_json != component_sources_json(self.path_var.get()):
+        if not self.jobs:
+            return False
+        try:
+            source_changed = self._loaded_sources_json != component_sources_json(
+                self.path_var.get()
+            )
+        except OSError as exc:
+            self._source_path_changed()
+            self.status_var.set(f"Nie można odczytać danych źródłowych. Wczytaj ponownie. {exc}")
+            return False
+        if source_changed:
             self._source_path_changed()
             self.status_var.set(
                 "Zamówienia, BOM lub magazyn zmieniły się. Kliknij Wczytaj, aby przeliczyć rezerwacje."
             )
             return False
-        return bool(self.jobs)
+        return True
 
     def select_method_preset(self, name: str) -> None:
         basic = {"MT", "MO", "MZO", "MOPT"}
@@ -863,7 +873,7 @@ class EngineeringModePage(ctk.CTkFrame):
             self.clipboard_clear()
             self.clipboard_append(text)
             self.status_var.set("Skopiowano opis wybranego wyniku do schowka.")
-        except (ValueError, TclError) as exc:
+        except (OSError, ValueError, TclError) as exc:
             messagebox.showerror("Opis wyniku", str(exc), parent=self)
 
     def run_analysis(self, *, then=None, require_mopt: bool = False) -> None:
@@ -1036,6 +1046,8 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def show_gantt(self) -> None:
         try:
+            if not self._source_ready():
+                return
             selected = [method for method in ESM_METHODS if self.method_vars[method].get()]
             if not selected:
                 raise ValueError("Wybierz przynajmniej jedna metode.")

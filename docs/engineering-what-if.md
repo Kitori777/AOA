@@ -26,6 +26,7 @@ Jeżeli nowy przydział komponentów dopuszcza zlecenie wcześniej zablokowane, 
 | Zmiana stawki kary | mnożnik ≥ 0 | 2 oznacza dwukrotną karę, 0 znosi karę. |
 | Zmiana tolerancji | min | Przesunięcie chwili naliczania kary; termin w STO pozostaje bez zmian. |
 | Zmiana wydajności | mnożnik czasu > 0 | 1,5 wydłuża obróbkę o 50%, 0,8 skraca ją o 20%. Można wskazać etap M1/M2. |
+| Awaria lub przestój maszyny | maszyna, początek i czas trwania w min | Rezerwuje okno niedostępności w ustalonej kolejności produkcji. |
 | Przezbrojenie | min na etap | Dodatek do parametru przezbrojenia; faktyczny czas wynika też ze zmiany materiału lub kształtu. |
 | Gotowość kompletu | min | Dodatkowy transport lub kontrola. Przyspieszenie nie może wyprzedzać potwierdzonej dostawy. |
 | Strata arkusza | % jednego arkusza na zlecenie | Dodatkowo uszkodzona powierzchnia materiału. |
@@ -40,6 +41,14 @@ Jeżeli nowy przydział komponentów dopuszcza zlecenie wcześniej zablokowane, 
 Gotowe przypadki zawierają nazwaną przyczynę i konkretną wartość. Ich liczba zależy od danych: scenariusz arkuszy wymaga powierzchni, a dostaw — BOM i magazynu. Formularz pozwala zastąpić zdarzenie albo dodać następne do wariantu. W jednym wariancie może być do 20 zdarzeń.
 
 Terminy i dostawy są stosowane przed ponownym przydziałem zapasu EDD. Dopiero po tym przydziale stosowane są dodatkowe kontrole gotowości i wstrzymania jakościowe. Różne terminy mogą więc zmienić odbiorcę ograniczonego zapasu. Wstrzymanie jakościowe nie zwalnia automatycznie wcześniej przypisanych części.
+
+## Awaria i zapas czasu pomiędzy operacjami
+
+Wybierz **Awaria lub przestój maszyny**. Podaj numer maszyny, początek w minutach od startu planu oraz czas trwania. Początek i długość dotyczą czasu kalendarzowego planu. Jeśli M2 pracuje do 11. minuty, a na kolejne zlecenie czeka do 12. minuty, przestój `11–12` zmieści się w całości w przerwie. Jeżeli minutowa awaria wystąpi podczas wcześniejszej operacji, może opóźnić jej koniec do 12. minuty i zostawić start kolejnej bez przesunięcia.
+
+Gantt pokazuje przedział awarii oraz odcinki pracy przed i po nim. Przezbrojenie i obróbka zachowują już wykonaną część pracy. Następne etapy uwzględniają gotowość kompletu, koniec poprzedniej operacji i zajętość maszyny. Nakładające się przestoje tej samej maszyny tworzą jedno okno. Możesz dodać przestoje na kilku maszynach i porównać różne długości przyciskiem **Wrażliwość na wartości**.
+
+Wariant z samymi przestojami porównuje plan nominalny z odtworzeniem jego kolejności podczas awarii. Gdy połączysz przestój ze zmianą terminu lub dostawy, trzecia kolumna pokazuje tę samą awarię na kolejności wybranej dla zmienionych danych. Zachowane są nominalne ograniczenia odpadu i terminy klienta. W trybie arkuszy wynik informuje o przekroczeniu nominalnego limitu STO. Przykład z czterema zleceniami jest w [09_przestoj_M2](../examples/testowane/09_przestoj_M2/README.md).
 
 ## Strata procesu i odpad arkuszy
 
@@ -64,6 +73,12 @@ Mniejsza strata może jedynie zużyć powierzchnię, która wcześniej pozostał
 **Rozłóż przyczyny** bada kolejne prefiksy aktualnego wariantu: pierwsze zdarzenie, pierwsze dwa, pierwsze trzy itd. Wszystkie wiersze nadal odnoszą się do wspólnego planu bazowego. Interakcje sprawiają, że suma wyników osobnych przyczyn nie musi dawać wyniku ich połączenia.
 
 **Wrażliwość na wartości** bada jeden parametr dla maksymalnie 20 wartości. Lista używa przecinków lub średników jako separatorów, a kropki dziesiętnej, np. `0.5, 1, 1.5, 2`. Wykres łączy punkty tylko dla tego samego zmienianego parametru. Wykres różnych przyczyn pokazuje osobne punkty, bez sugerowania ciągłej zależności.
+
+Można też użyć polskich przecinków dziesiętnych, oddzielając wartości średnikami, np. `0,5; 1; 1,5`. Porównanie długości awarii dotyczy tej samej maszyny i tego samego momentu początku. Przegląd i wykres pokazują także czas końca produkcji.
+
+W zakładce **Zlecenia i komponenty** widać termin i gotowość przed oraz po zmianie, czasy ukończenia i zmianę względem planu bazowego. Eksport `zlecenia.csv` zawiera te dane osobno dla każdego etapu porównania, wraz z opóźnieniem, kosztem i przyczyną blokady.
+
+Zakładka **Operacje** pokazuje plan wybrany z listy oraz start, koniec i przesunięcie każdej operacji względem planu bazowego. **Wolny czas przed** to dostępny czas maszyny od końca poprzedniej operacji do rozpoczęcia bieżącej, po odjęciu czasu awarii w tym przedziale. **Awaria przed** pokazuje odjętą część, a **Przerwa w operacji** obejmuje niedostępność pomiędzy pierwszą pracą nad operacją a jej końcem, także pomiędzy przezbrojeniem i obróbką. `operacje.csv` zawiera te same informacje dla wszystkich faz, w tym osobne odcinki przezbrojenia i obróbki.
 
 Informacja „między 10 i 20 zmienia się liczba arkuszy” dotyczy wyłącznie sprawdzonych punktów. Nie stwierdza, że dokładny próg wynosi 10 albo 20.
 

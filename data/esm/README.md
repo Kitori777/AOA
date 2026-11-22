@@ -17,10 +17,11 @@ Kliknij **Oblicz i porównaj**, a potem **Utwórz drzewo MOpt**.
 * `two_stage/` — [pięć małych demonstracji dwóch kolejek](two_stage/README.md):
   3–5 zleceń, 1–2 maszyny oraz osobne BOM i magazyn.
 
-* `what_if/` — [cztery zestawy analizy co jeśli](what_if/README.md): 4–5 zleceń, 1–2 maszyny, przezbrojenia, uzupełnienie braków, wybór usprawnienia i zmiana lidera.
+* `what_if/` - [sześć zestawów analizy co jeśli](what_if/README.md). Obejmują m.in. przezbrojenia, uzupełnienie braków, przestoje na M1 i M2 oraz wspólny wpływ dostawy i awarii.
+* [`examples/testowane/`](../../examples/testowane/README.md) - dodatkowe przypadki graniczne, m.in. MOpt i MZO przy limicie STO, blokada zlecenia oraz rzadka awaria w Monte Carlo. W programie użyj **Wybierz CSV** i wskaż plik danego przypadku.
 
-Lista programu zawiera 31 zestawów: główny plik, 21 przykładów ze źródeł,
-pięć demonstracji dwóch kolejek i cztery zestawy co jeśli. Pomocnicze `bom.csv` oraz `inventory.csv`
+Lista programu zawiera 33 zestawy: główny plik, 21 przykładów ze źródeł,
+pięć demonstracji dwóch kolejek i sześć zestawów co jeśli. Pomocnicze `bom.csv` oraz `inventory.csv`
 nie są osobnymi scenariuszami. Starsze zestawy techniczne pozostają
 w `tests/fixtures/esm` i nie pojawiają się na liście programu.
 

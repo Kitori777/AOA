@@ -17,7 +17,9 @@ from AOA.core.engineering_scenarios import (
     comparison_payload,
     load_scenario_component_case,
     run_scenario_suite,
+    scenario_job_rows,
     scenario_metric_rows,
+    scenario_operation_rows,
     sensitivity_transitions,
 )
 from AOA.core.esm_project import evaluate_esm_methods, load_esm_jobs
@@ -77,6 +79,139 @@ def test_machine_change_only_changes_selected_operation():
     before = next(j for j in jobs if j.job_id == "Z1")
     after = next(j for j in changed if j.job_id == "Z1")
     assert after.machine_times == (before.machine_times[0], 2 * before.machine_times[1])
+
+
+def test_setup_change_records_effective_input_for_scalar_setup():
+    jobs = [FlowShopJob("A", 4, 15, machine_times=(2, 2), setup_time=4)]
+    _, _, changes = apply_engineering_scenario(
+        jobs,
+        scenario("setup_shift", 2, "A", machine=2),
+        n_machines=2,
+    )
+    assert changes[0]["before"] == (4, 4)
+    assert changes[0]["after"] == (4, 6)
+
+
+def test_order_report_distinguishes_due_date_change_from_a_blocked_completion():
+    job = FlowShopJob("A", 4, 3, machine_times=(2, 2))
+    r = compare_engineering_scenario(
+        [job],
+        EngineeringScenario(
+            "Termin i kontrola",
+            (
+                ScenarioEvent("deadline_shift", "A", 1),
+                ScenarioEvent("block_job", "A", 1),
+            ),
+        ),
+        n_machines=2,
+    )
+    base, fixed, new = scenario_job_rows(r)
+    assert (base["deadline_min"], base["completion_min"], base["tardiness_min"]) == (3, 4, 1)
+    assert (fixed["deadline_min"], fixed["completion_min"], fixed["completion_delta_min"]) == (
+        4,
+        None,
+        None,
+    )
+    assert new["stock_status"] == "UNSCHEDULABLE" and new["ready_min"] is None
+    assert r.baseline["late_jobs"] == 1 and r.replanned["late_jobs"] == 0
+    assert r.replanned["unscheduled_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("start", "duration", "ends", "segments", "sto", "z3_idle", "z3_idle_outage"),
+    [
+        (8, 1, [5, 12, 13, 14], [(6, 8), (9, 12)], 13, 0, 0),
+        (8, 2, [5, 13, 14, 15], [(6, 8), (10, 13)], 16, 0, 0),
+        (11, 1, [5, 11, 13, 14], [(6, 11)], 12, 0, 1),
+        (11.5, 1, [5, 11, 13.5, 14.5], [(6, 11)], 13, 0.5, 1),
+    ],
+)
+def test_machine_outage_propagates_only_beyond_flowshop_slack(
+    start,
+    duration,
+    ends,
+    segments,
+    sto,
+    z3_idle,
+    z3_idle_outage,
+):
+    jobs = [
+        FlowShopJob(f"Z{i}", first + second, deadline, machine_times=(first, second))
+        for i, (first, second, deadline) in enumerate(
+            [(4, 1, 5), (2, 5, 7), (6, 1, 8), (1, 1, 11)], 1
+        )
+    ]
+    result = compare_engineering_scenario(
+        jobs,
+        scenario("machine_outage", duration, "", machine=2, start_min=start),
+        n_machines=2,
+    )
+    assert result.baseline["completion_total"] == 14
+    assert result.unchanged_order["completion_total"] == ends[-1]
+    assert result.unchanged_order["scheduled_order"] == result.replanned["scheduled_order"]
+    assert result.unchanged_order["sto"] == result.replanned["sto"] == sto
+    assert [row["unchanged_order"]["completion_time"] for row in result.job_effects] == ends
+    assert result.job_effects[1]["unchanged_order"]["processing_segments"] == segments
+    assert result.unchanged_order["total_tardiness_cost"] == sto
+    operations = {
+        row["job_id"]: row
+        for row in scenario_operation_rows(result)
+        if row["phase"] == "unchanged_order" and row["machine"] == 2
+    }
+    assert operations["Z2"]["processing_segments"] == segments
+    assert operations["Z2"]["interruption_min"] == (duration if start == 8 else 0)
+    assert operations["Z3"]["baseline_machine_idle_min"] == 1
+    assert operations["Z3"]["machine_idle_min"] == z3_idle
+    assert operations["Z3"]["idle_outage_min"] == z3_idle_outage
+    assert operations["Z3"]["start_delta_min"] == ends[2] - 13
+    payload = comparison_payload(result)
+    assert payload["experiment_scope"] == "fixed_order_outage_replay"
+    json.dumps(payload, allow_nan=False)
+
+
+def test_overlapping_outages_pause_setup_once_and_preserve_waste():
+    jobs = [
+        FlowShopJob("A", 2, 3, machine_times=(1, 1), shape="one", sheet_area_pct=30),
+        FlowShopJob(
+            "B",
+            2,
+            6,
+            machine_times=(1, 1),
+            shape="two",
+            sheet_area_pct=30,
+            machine_setup_times=(2 / 0.45, 0),
+            components_ready_h=2,
+        ),
+    ]
+    result = compare_engineering_scenario(
+        jobs,
+        EngineeringScenario(
+            "Awarie",
+            (
+                ScenarioEvent("machine_outage", "", 2, machine=1, start_min=3),
+                ScenarioEvent("machine_outage", "", 2, machine=1, start_min=4),
+            ),
+        ),
+        n_machines=2,
+        method="MOPT",
+        objective="waste",
+        epsilon_min=0,
+    )
+    fixed = result.unchanged_order
+    assert fixed["machine_outages"] == [{"machine": 1, "start_min": 3, "end_min": 6}]
+    step = next(s for s in fixed["steps"] if s["job_id"] == "B" and s["machine_id"] == 1)
+    assert step["setup_segments"] == [(2, 3), (6, 7)]
+    assert step["processing_segments"] == [(7, 8)]
+    assert fixed["completion_total"] == 9
+    assert fixed["sheets_used"] == result.baseline["sheets_used"] == 1
+    assert fixed["within_sto_limit"] is False
+    operation = next(
+        row
+        for row in scenario_operation_rows(result)
+        if row["job_id"] == "B" and row["machine"] == 1 and row["phase"] == "unchanged_order"
+    )
+    assert operation["setup_segments"] == [(2, 3), (6, 7)]
+    assert operation["interruption_min"] == 3
 
 
 def test_shared_inventory_is_reallocated_after_deadline_change():
@@ -317,6 +452,20 @@ def test_sensitivity_identifies_a_range_not_an_invented_exact_threshold():
     messages = sensitivity_transitions(rows)
     assert any("5 i 10" in message and "liczba arkuszy" in message for message in messages)
     assert any("nie dokładnie" in message for message in messages)
+
+
+def test_different_outage_start_minutes_do_not_form_a_sensitivity_series():
+    jobs = [FlowShopJob("A", 6, 10, machine_times=(2, 4))]
+    rows = run_scenario_suite(
+        jobs,
+        [
+            scenario("machine_outage", duration, "", machine=2, start_min=start)
+            for start, duration in [(2, 1), (3, 2)]
+        ],
+        n_machines=2,
+    )
+    assert all(row["status"] == "OK" for row in rows)
+    assert not sensitivity_transitions(rows)
 
 
 def test_component_snapshot_and_source_frames_are_preserved():

@@ -56,6 +56,18 @@ Monte Carlo jest warstwą ryzyka, a nie zamiennikiem deterministycznej walidacji
 `ROBUST_MC` generuje kandydatów istniejącymi heurystykami i wybiera kolejkę na
 podstawie wyniku średniego oraz P90.
 
+## Tryb inżynierski w plikach
+
+| Obszar | Pliki |
+|---|---|
+| Odczyt CSV i uruchamianie metod | `src/AOA/core/esm_project.py` |
+| BOM, magazyn i gotowość kompletu | `src/AOA/core/engineering_components.py` |
+| Operacje na kolejnych maszynach, MOpt i kryterium odpadu | `flowshop.py` i `sheet_epsilon.py` w `src/AOA/core/` |
+| Przestoje deterministyczne, porównania i lekcje „Co jeśli” | `src/AOA/core/engineering_scenarios.py` |
+| Awarie losowe i ocena Robust MC | `monte_carlo.py` i `engineering_methods.py` w `src/AOA/core/` |
+| Główny ekran, okno scenariuszy i eksport | `pages/engineering_mode_page.py`, `engineering_scenarios.py` i `engineering_exports.py` w `src/AOA/gui/` |
+| Dane demonstracyjne i dodatkowe próby | [Mapa danych ESM](../data/esm/README.md) |
+
 ## Current design rules
 
 - logika mapowania kolumn i transformacji danych jest utrzymywana w `core.services`,
