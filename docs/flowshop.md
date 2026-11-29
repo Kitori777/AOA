@@ -105,8 +105,12 @@ Notatka ESM zawiera też przykład z 3 zleceniami, który nie ma oddzielnej pozy
 na liście. Jej reguła MZa (`termin − czas`) różni się od MZO/LPT w programie.
 Przykład czterozleceniowy odtwarzamy na jednej maszynie z minimum STO 80 min.
 Domyślne 3 maszyny oznaczają rozszerzenie modelu, a nie odtworzenie notatki.
-Drzewo otwierane w GUI pokazuje przeszukiwanie w przód również dla jednej maszyny;
-nie odtwarza numeracji i obliczeń bloków `S0/S′`, `Kop`, `pᵢ` z notatki.
+Po potwierdzeniu optimum dla jednej maszyny i celu STO lub kosztowego widok
+buduje kolejność od końca według ART3, jeśli zlecenia są dostępne od startu
+i czasy obróbki nie zależą od kolejności. Bloki pokazują pozostały czas
+`S0/S′`, naliczone kary `Kop` i kary kandydatów `pᵢ`. Odcięcia pojawiają
+się w bloku, z którego wychodzi gałąź. Wariant ART3 W1 odtwarza 7 bloków
+z rysunku 2. Przy pozostałych konfiguracjach widok pokazuje ślad solvera.
 
 Źródło: A. Jardzioch, R. Dylewski, “Determining the minimum sum of production
 order delays in a two-machine system”, MPER 8(3), 2017, 31–39,

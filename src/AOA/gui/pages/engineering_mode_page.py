@@ -1034,12 +1034,11 @@ class EngineeringModePage(ctk.CTkFrame):
                 max_nodes=45,
             )
             self._show_figure(
-                "Drzewo MOpt - przeplyw",
+                "Drzewo MOpt",
                 build_mopt_tree_figure(nodes),
                 f"{mopt['search_status']}; kryterium: {OBJECTIVES[mopt.get('objective', 'sto')]}; "
                 f"{waste_description(mopt)}; STO={mopt['sto']:g} min; koszt={mopt['total_tardiness_cost']:g} j.p. "
-                "Te same operacje i ograniczenia co w rankingu oraz na Gantcie. "
-                "Zielone: najlepsza sciezka; zolte: sprawdzone; czerwone: odciecia.",
+                "Te same operacje i ograniczenia co w rankingu oraz na Gantcie.",
             )
         except Exception as exc:
             messagebox.showerror("Drzewo MOpt", str(exc))

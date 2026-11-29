@@ -11,6 +11,12 @@ from AOA.core.visualization_service import build_solution_tree_figure_from_recor
 
 
 def build_mopt_tree_figure(nodes: list[EsmTreeNode]) -> Figure:
+    backward = bool(nodes and nodes[0].label == "B1 | Start")
+    legend = (
+        "od końca | zielone = wybrana ścieżka, żółte = sprawdzone"
+        if backward
+        else "zielone = najlepsza ścieżka, żółte = sprawdzone, czerwone = odcięcia"
+    )
     records = [
         {
             "id": node.node_id,
@@ -27,10 +33,8 @@ def build_mopt_tree_figure(nodes: list[EsmTreeNode]) -> Figure:
     ]
     return build_solution_tree_figure_from_records(
         records,
-        title=(
-            "Drzewo rozwiazania MOpt | zielone = najlepsza sciezka, zolte = sprawdzone, czerwone = odciecia"
-        ),
-        detail_line_limit=8 if nodes and "Przeplyw" in nodes[0].label else 4,
+        title=f"Drzewo rozwiazania MOpt | {legend}",
+        detail_line_limit=8,
     )
 
 

@@ -105,7 +105,35 @@ def test_expensive_z3_changes_the_optimal_order_and_leaves_real_sto_visible():
     tree = build_mopt_solution_tree(jobs, solution=optimum["flowshop_solution"])
     assert "Koszt [j.p.]=110" in tree[0].details
     assert "STO=130 min" in tree[0].details
-    assert "j.p." in next(node.details for node in tree if node.depth > 0)
+    assert "SKopm=110+0=110" in next(node.details for node in tree if node.chosen and node.leaf)
+
+
+def test_art3_w1_tree_matches_the_seven_blocks_in_figure_2():
+    jobs = load_esm_jobs(DIRECTORY / "ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W1_koszt_80.csv")
+    result = evaluate_esm_methods(jobs, ["MOPT"], objective="cost")[0]
+    solution = result["flowshop_solution"]
+    nodes = build_mopt_solution_tree(list(solution.source_jobs), solution=solution, max_nodes=45)
+
+    assert (result["total_tardiness_cost"], result["sto"]) == (80, 80)
+    assert [(n.node_id, n.parent_id, n.edge_label) for n in nodes] == [
+        ("B1", "", ""),
+        ("B2", "B1", "Z1"),
+        ("B3", "B2", "Z3"),
+        ("B4", "B3", "Z4"),
+        ("B5", "B1", "Z3"),
+        ("B6", "B5", "Z1"),
+        ("B7", "B6", "Z4"),
+    ]
+    assert "Odcięto: Z2 (130 > 100)" in nodes[2].details
+    assert "Z2 -> Z4 -> Z3 -> Z1 | SKop=100+0=100" in nodes[3].details
+    assert "Z2 -> Z4 -> Z1 -> Z3 | SKopm=80+0=80" in nodes[6].details
+    assert [node.node_id for node in nodes if node.leaf] == ["B4", "B7"]
+    assert [node.node_id for node in nodes if node.chosen] == ["B1", "B5", "B6", "B7"]
+
+    limited = build_mopt_solution_tree(jobs, solution=solution, max_nodes=4)
+    assert len(limited) == 4
+    assert "Widok ograniczony do 4 bloków" in limited[0].details
+    assert all(node.chosen for node in limited)
 
 
 @pytest.mark.parametrize("stages", [1, 3, 8])

@@ -4,7 +4,6 @@ import csv
 import io
 import re
 from dataclasses import dataclass, replace
-from functools import cache
 from math import isfinite
 from pathlib import Path
 from time import perf_counter
@@ -16,7 +15,7 @@ from AOA.core.engineering_methods import (
     sequence_component_ready_flowshop,
     sequence_eco_flowshop,
 )
-from AOA.core.esm_costs import objective_value, validate_objective
+from AOA.core.esm_costs import job_penalty, objective_value, validate_objective
 from AOA.core.flowshop import (
     FLOW_METHODS,
     FlowShopJob,
@@ -617,210 +616,175 @@ def build_mopt_solution_tree(
     solution: FlowShopResult | None = None,
     objective: str | None = None,
 ) -> list[EsmTreeNode]:
-    """Build an exact, educational backward-branching MOpt solution tree.
-
-    A branch fixes the selected job at the end of the still-unscheduled block.
-    Therefore the green root-to-leaf decisions are the reverse of the final
-    production order.  Besides the optimum, one deterministic runner-up path
-    is expanded so the diagram can explain both a checked and a pruned route.
-    """
+    """Build the article's backward tree where its scheduling assumptions apply."""
 
     criterion = objective or (solution.evaluation.get("objective", "sto") if solution else "sto")
     validate_objective(criterion)
-    if (
-        criterion == "waste"
-        and solution is None
-        and any(getattr(j, "sheet_area_pct", None) is not None for j in jobs)
-    ):
-        from AOA.core.sheet_epsilon import evaluate_sheet_methods
-
-        prepared = prepare_esm_flow_jobs(jobs, n_machines=n_machines)
-        result = evaluate_sheet_methods(prepared, ["MOPT"], n_machines=n_machines)[0]
-        return _flowshop_tree(prepared, result["flowshop_solution"], max_nodes=max_nodes)
-    if solution is not None and tuple(jobs) != solution.source_jobs:
-        jobs = prepare_esm_flow_jobs(
-            jobs, n_machines=n_machines, time_mode=solution.evaluation.get("time_mode")
-        )
-    elif (n_machines > 1 or criterion != "sto") and not any(job.machine_times for job in jobs):
-        jobs = prepare_esm_flow_jobs(jobs, n_machines=n_machines)
-    if any(job.machine_times for job in jobs):
-        solved = solution or solve_flowshop(jobs, n_machines=n_machines, objective=criterion)
-        if (
-            solved.evaluation["machine_count"] != n_machines
-            or solved.source_jobs != tuple(jobs)
-            or solved.evaluation.get("objective", "sto") != criterion
-        ):
-            raise ValueError("Drzewo i wynik musza dotyczyc tych samych danych i liczby maszyn.")
-        return _flowshop_tree(jobs, solved, max_nodes=max_nodes)
     if not jobs:
         raise ValueError("Brak zlecen do drzewa MOpt.")
     if len(jobs) > ESM_MAX_JOBS:
         raise ValueError(f"Drzewo MOpt obsluguje maksymalnie {ESM_MAX_JOBS} zlecen.")
-    if max_nodes < len(jobs) + 1:
-        raise ValueError("Limit wezlow drzewa musi pomiescic korzen i pierwszy poziom.")
-
-    count = len(jobs)
-    full_mask = (1 << count) - 1
-    remaining_processing: dict[int, float] = {0: 0.0}
-
-    def remaining_sum(mask: int) -> float:
-        if mask not in remaining_processing:
-            remaining_processing[mask] = sum(
-                job.processing_time for index, job in enumerate(jobs) if mask & (1 << index)
-            )
-        return remaining_processing[mask]
-
-    choices: dict[int, int] = {}
-
-    @cache
-    def optimum(mask: int) -> float:
-        if mask == 0:
-            return 0.0
-        completion = remaining_sum(mask)
-        candidates: list[tuple[float, str, int]] = []
-        for index, job in enumerate(jobs):
-            bit = 1 << index
-            if not mask & bit:
-                continue
-            immediate = max(0.0, completion - job.deadline)
-            candidates.append((immediate + optimum(mask ^ bit), job.job_id, index))
-        score, _job_id, selected_index = min(candidates)
-        choices[mask] = selected_index
-        return score
-
-    optimum_score = optimum(full_mask)
-    total_processing = remaining_sum(full_mask)
-
-    def penalties(mask: int, completion: float) -> str:
-        values = [
-            f"{job.job_id}={max(0.0, completion - job.deadline):g}"
-            for index, job in enumerate(jobs)
-            if mask & (1 << index)
-        ]
-        return "p: " + ", ".join(values) if values else "p: -"
-
-    nodes = [
-        EsmTreeNode(
-            node_id="B1",
-            parent_id="",
-            edge_label="",
-            label="B1 | Start",
-            details=(
-                f"S0={total_processing:g} | Kop=0\n"
-                f"{penalties(full_mask, total_processing)}\n"
-                f"optimum STO={optimum_score:g}"
-            ),
-            depth=0,
-            chosen=True,
-            status="best",
-            score=0.0,
+    if solution is not None and tuple(jobs) != solution.source_jobs:
+        jobs = prepare_esm_flow_jobs(
+            jobs, n_machines=n_machines, time_mode=solution.evaluation.get("time_mode")
         )
-    ]
-    next_id = 2
+    elif not any(job.machine_times for job in jobs):
+        jobs = prepare_esm_flow_jobs(jobs, n_machines=n_machines)
+    if (
+        solution is None
+        and criterion == "waste"
+        and any(getattr(j, "sheet_area_pct", None) is not None for j in jobs)
+    ):
+        from AOA.core.sheet_epsilon import evaluate_sheet_methods
+
+        result = evaluate_sheet_methods(jobs, ["MOPT"], n_machines=n_machines)[0]
+        solution = result["flowshop_solution"]
+
+    solved = solution or solve_flowshop(jobs, n_machines=n_machines, objective=criterion)
+    if (
+        solved.evaluation["machine_count"] != n_machines
+        or solved.source_jobs != tuple(jobs)
+        or solved.evaluation.get("objective", "sto") != criterion
+    ):
+        raise ValueError("Drzewo i wynik musza dotyczyc tych samych danych i liczby maszyn.")
+    if (
+        n_machines == 1
+        and criterion in {"cost", "sto"}
+        and solved.confirmed
+        and not solved.evaluation["unscheduled_count"]
+        and all(
+            j.stock_status == "READY"
+            and not (j.components_ready_h or j.setup_time or j.changeover_waste_kg)
+            and not any(getattr(j, "machine_setup_times", ()))
+            for j in jobs
+        )
+    ):
+        return _single_machine_mopt_tree(jobs, solved, max_nodes=max_nodes)
+    return _flowshop_tree(jobs, solved, max_nodes=max_nodes)
+
+
+def _single_machine_mopt_tree(
+    jobs: list[Job], solved: FlowShopResult, *, max_nodes: int
+) -> list[EsmTreeNode]:
+    """Generate blocks in the two-stage ART3 search order (section 3, figures 2–6)."""
+    cost = solved.evaluation["objective"] == "cost"
+    metric = "Koszt [j.p.]" if cost else "STO [min]"
+    penalties = {j.job_id: job_penalty(j) for j in jobs}
+    by_id = {j.job_id: j for j in jobs}
+    optimum = objective_value(solved.evaluation)
+
+    def candidates(remaining: tuple[str, ...], completion: float) -> list[tuple[float, str]]:
+        return sorted(
+            (
+                penalties[j].charge(completion, by_id[j].deadline)
+                if cost
+                else max(0.0, completion - by_id[j].deadline),
+                j,
+            )
+            for j in remaining
+        )
+
+    def terminal(rows: list[tuple[float, str]]) -> bool:
+        return len(rows) == 1 or rows[-1][0] == 0
+
+    def duration(remaining: tuple[str, ...]) -> float:
+        return sum(by_id[j].machine_times[0] for j in remaining)
+
+    # Reserve room for the schedule shown in the ranking and Gantt, including
+    # when there are many tied branches and the view reaches its block limit.
+    preferred: set[tuple[str, ...]] = {()}
+    path: tuple[str, ...] = ()
+    remaining = tuple(by_id)
+    for job_id in reversed(solved.evaluation["scheduled_order"]):
+        if terminal(candidates(remaining, duration(remaining))):
+            break
+        path += (job_id,)
+        preferred.add(path)
+        remaining = tuple(j for j in remaining if j != job_id)
+    if max_nodes < len(preferred):
+        raise ValueError("Limit wezlow musi pomiescic pelna najlepsza sciezke.")
+
+    nodes: list[EsmTreeNode] = []
+    incumbent = float("inf")
     truncated = False
 
-    def candidate_rows(mask: int, kop: float) -> list[tuple[int, float, float, int]]:
-        completion = remaining_sum(mask)
-        rows: list[tuple[int, float, float, int]] = []
-        for index, job in enumerate(jobs):
-            bit = 1 << index
-            if not mask & bit:
-                continue
-            immediate = max(0.0, completion - job.deadline)
-            next_mask = mask ^ bit
-            exact_total = kop + immediate + optimum(next_mask)
-            rows.append((index, immediate, exact_total, next_mask))
-        return rows
-
-    def create_level(
-        parent_id: str,
-        mask: int,
+    def visit(
+        path: tuple[str, ...],
+        remaining: tuple[str, ...],
         kop: float,
-        depth: int,
-        path_backward: tuple[str, ...],
-        statuses: dict[int, str],
-    ) -> dict[int, tuple[str, int, float, tuple[str, ...]]]:
-        nonlocal next_id, truncated
-        created: dict[int, tuple[str, int, float, tuple[str, ...]]] = {}
-        completion = remaining_sum(mask)
-        for index, immediate, exact_total, next_mask in candidate_rows(mask, kop):
-            if len(nodes) >= max_nodes:
-                truncated = True
-                break
-            job = jobs[index]
-            status = statuses.get(index, "odrzucony")
-            next_kop = kop + immediate
-            next_completion = remaining_sum(next_mask)
-            next_path = path_backward + (job.job_id,)
-            sequence = tuple(reversed(next_path))
-            detail_lines = [
-                f"S'={completion:g}-{job.processing_time:g}={next_completion:g} | "
-                f"Kop={kop:g}+{immediate:g}={next_kop:g}",
-                penalties(next_mask, next_completion),
-                f"najlepsze mozliwe STO={exact_total:g}",
-            ]
-            if next_mask == 0:
-                detail_lines[-1] = f"kolejnosc: {' -> '.join(sequence)} | STO={next_kop:g}"
-            node_id = f"B{next_id}"
-            next_id += 1
-            nodes.append(
-                EsmTreeNode(
-                    node_id=node_id,
-                    parent_id=parent_id,
-                    edge_label=job.job_id,
-                    label=f"{node_id} | {job.job_id}",
-                    details="\n".join(detail_lines),
-                    depth=depth,
-                    chosen=status == "best",
-                    leaf=next_mask == 0 or status == "odrzucony",
-                    status=status,
-                    score=next_kop,
-                )
-            )
-            created[index] = (node_id, next_mask, next_kop, next_path)
-        return created
-
-    root_candidates = candidate_rows(full_mask, 0.0)
-    best_index = choices[full_mask]
-    ranked_root = sorted(root_candidates, key=lambda item: (item[2], jobs[item[0]].job_id))
-    runner_index = next((item[0] for item in ranked_root if item[0] != best_index), None)
-    root_statuses = {best_index: "best"}
-    if runner_index is not None:
-        root_statuses[runner_index] = "pokonany"
-    root_children = create_level("B1", full_mask, 0.0, 1, (), root_statuses)
-
-    def expand_path(
-        state: tuple[str, int, float, tuple[str, ...]] | None,
-        status: str,
-        depth: int,
+        parent_id: str,
+        calculation: str,
     ) -> None:
-        while state is not None:
-            parent_id, mask, kop, path_backward = state
-            if mask == 0:
-                return
-            selected_index = choices[mask]
-            created = create_level(
-                parent_id,
-                mask,
-                kop,
-                depth,
-                path_backward,
-                {selected_index: status},
+        nonlocal incumbent, truncated
+        chosen = path in preferred
+        if chosen:
+            preferred.remove(path)
+        node_id = f"B{len(nodes) + 1}"
+        index = len(nodes)
+        edge = path[-1] if path else ""
+        completion = duration(remaining)
+        rows = candidates(remaining, completion)
+        leaf = terminal(rows)
+        details = [
+            calculation,
+            "p: " + ", ".join(f"{j}={charge:g}" for charge, j in sorted(rows, key=lambda r: r[1])),
+        ]
+        if leaf:
+            score = kop + rows[0][0]
+            prefix = sorted(remaining)
+            prefix_label = f"[{', '.join(prefix)}]" if len(prefix) > 1 else prefix[0]
+            order = " -> ".join((prefix_label, *reversed(path)))
+            best = round(score, 9) == round(optimum, 9)
+            result_label = "SKopm" if best else "SKop"
+            details.append(f"{order} | {result_label}={kop:g}+{rows[0][0]:g}={score:g}")
+            incumbent = min(incumbent, score)
+        nodes.append(
+            EsmTreeNode(
+                node_id=node_id,
+                parent_id=parent_id,
+                edge_label=edge,
+                label=f"{node_id} | {edge or 'Start'}",
+                details="",
+                depth=len(path),
+                chosen=chosen,
+                leaf=leaf,
+                status="best" if chosen else "pokonany",
+                score=kop,
             )
-            state = created.get(selected_index)
-            depth += 1
-
-    # Reserve the node budget for the complete optimum path before expanding
-    # the explanatory runner-up path.
-    expand_path(root_children.get(best_index), "best", 2)
-    if runner_index is not None:
-        expand_path(root_children.get(runner_index), "pokonany", 2)
-
-    if truncated:
-        nodes[0] = replace(
-            nodes[0],
-            details=nodes[0].details + f"\nWidok ograniczony do {max_nodes} wezlow.",
         )
+        cuts = []
+        if not leaf:
+            # The first descent picks the smallest penalty at each step.
+            # Subsequent branches use the best complete cost found so far.
+            for charge, job_id in rows:
+                next_kop = kop + charge
+                child = (*path, job_id)
+                if round(next_kop, 9) > round(incumbent, 9) and child not in preferred:
+                    cuts.append(f"{job_id} ({next_kop:g} > {incumbent:g})")
+                    continue
+                if child not in preferred and len(nodes) + len(preferred) >= max_nodes:
+                    truncated = True
+                    continue
+                rest = tuple(j for j in remaining if j != job_id)
+                visit(
+                    child,
+                    rest,
+                    next_kop,
+                    node_id,
+                    f"S'={completion:g}-{by_id[job_id].machine_times[0]:g}={duration(rest):g}"
+                    f" | Kop={kop:g}+{charge:g}={next_kop:g}",
+                )
+        if cuts:
+            details.append("Odcięto: " + ", ".join(cuts))
+        nodes[index] = replace(nodes[index], details="\n".join(details))
+
+    visit((), tuple(by_id), 0.0, "", f"S0={duration(tuple(by_id)):g} | Kop=0")
+    summary = f"{metric}={optimum:g}"
+    if cost:
+        summary += f" | STO={solved.evaluation['sto']:g} min"
+    if truncated:
+        summary += f" | Widok ograniczony do {max_nodes} bloków."
+    nodes[0] = replace(nodes[0], details=f"{nodes[0].details}\n{summary}")
     return nodes
 
 

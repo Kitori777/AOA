@@ -16,9 +16,10 @@ aby aplikacja, testy i zapisane ścieżki nadal działały.
 
 - ART3, przykład 2/W2: tabela 4 wskazuje 330 jako minimum. Dla tych samych danych
   kolejność Z1 → Z3 → Z5 → Z4 → Z2 daje 300. Manifest danych zachowuje obie wartości.
-- Wynik i poprawność harmonogramu nie oznaczają identycznego drzewa: solver
-  przepływowy AOA rozbudowuje kolejność od początku i używa własnych dolnych granic.
-  Dokumenty pokazują rozgałęzianie od końca. Liczby i numeracja węzłów mogą się różnić.
+- Dla potwierdzonego optimum jednomaszynowego STO lub kosztu, przy dostępności
+  wszystkich zleceń od startu i stałych czasach obróbki, widok drzewa stosuje
+  rozgałęzianie od końca według ART3. W pozostałych konfiguracjach widok pokazuje
+  ślad solvera przepływowego AOA, który rozbudowuje kolejność od początku.
 - ESM jest przykładem jednomaszynowym. Domyślny wybór 3 maszyn w aplikacji jest
   eksperymentem rozszerzającym notatkę; do jej odtworzenia ustaw 1 maszynę.
 - Notatka ESM zawiera także przykład (a) z 3 zleceniami (minimum STO 10 min).
