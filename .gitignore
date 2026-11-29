@@ -99,3 +99,12 @@ docs/alice_sources/*.html
 *.zip
 *.7z
 *.rar
+
+# Published supplements for the offline AOA package
+!/output/prezentacje-aoa/
+/output/prezentacje-aoa/*
+!/output/prezentacje-aoa/Analizy_uzupelniajace/
+/output/prezentacje-aoa/Analizy_uzupelniajace/*
+!/output/prezentacje-aoa/Analizy_uzupelniajace/AOA_Analizy_uzupelniajace.html
+!/output/prezentacje-aoa/Analizy_uzupelniajace/Opracowanie_AOA_przestoje_i_ryzyko.pdf
+!/output/prezentacje-aoa/Analizy_uzupelniajace/Dane_Monte_Carlo.csv

@@ -41,6 +41,7 @@ aside button[aria-current=location]{color:var(--accent);background:#1a3440}
 .tree-pane:fullscreen{max-width:none;width:100%;background:var(--bg)}.tree-pane:fullscreen .tree-scroll{height:calc(100dvh - 215px);max-height:none}
 #tree-page{display:block;margin:0 auto 9px;color:var(--blue)}
 @media(max-width:760px){.tree-scroll{height:54dvh;min-height:240px}.tree-head h1{font-size:21px}.tree-help{font-size:13px}}
+.bar .aoa-update{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:5px 10px;border:1px solid currentColor;border-radius:6px;color:inherit;text-underline-offset:3px;font-size:.9em}.bar .aoa-update:focus-visible{outline:2px solid #66e2bc;outline-offset:2px}
 </style>
 </head><body>
 <header class="bar"><nav aria-label="Zawartość pliku">
@@ -49,7 +50,8 @@ aside button[aria-current=location]{color:var(--accent);background:#1a3440}
 <button type="button" id="show-mode" aria-pressed="false">Pokaz interaktywny</button>
 <button type="button" id="tree-mode" aria-pressed="false">Drzewo MOpt</button>
 <button type="button" id="save" class="pdf">Pobierz pełny PDF</button>
-</nav></header>
+
+<a class="aoa-update" href="../Analizy_uzupelniajace/AOA_Analizy_uzupelniajace.html#mopt-mzo">Nowe analizy</a></nav></header>
 <main>
 <section class="reader" id="reader" aria-label="Pełne opracowanie">
 <aside><h1>Spis treści</h1><div id="chapters"></div></aside>

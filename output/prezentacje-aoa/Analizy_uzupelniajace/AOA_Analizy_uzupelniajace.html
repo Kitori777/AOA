@@ -1,0 +1,104 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Przestoje dostawy i ryzyko w AOA</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}html{scroll-padding-top:1rem}
+body{margin:0;background:#0b1522;color:#f0f5fa;font:16px/1.6 "Segoe UI",sans-serif}
+main{width:min(1120px,100%);margin:auto;padding:clamp(22px,5vw,66px) clamp(14px,4vw,44px)}
+header{margin-bottom:2.2rem}h1{font-size:clamp(30px,6vw,56px);line-height:1.1;margin:1rem 0;letter-spacing:-.035em}
+h2{margin:0 0 .8rem;font-size:clamp(24px,4vw,36px);line-height:1.2}h3{font-size:1.2rem;margin:0 0 .4rem}
+p{margin:.4rem 0 .9rem;color:#cfdeea}a{color:#77e6c4;text-underline-offset:.2em}a:focus-visible{outline:2px solid #77e6c4;outline-offset:3px}
+nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}nav a{padding:.35rem .7rem;border:1px solid #40607a;border-radius:6px;text-decoration:none}
+section{padding-top:1rem;margin-top:2.5rem;border-top:1px solid #38546e}
+article{background:#122235;border:1px solid #30465b;border-radius:9px;margin:0 0 14px;padding:clamp(12px,3vw,24px)}
+.table-scroll{overflow:auto;margin:.7rem 0 1rem;border:1px solid #38546e;border-radius:6px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:.5rem .65rem;text-align:right;border-bottom:1px solid #30465b;vertical-align:top}
+th:first-child,td:first-child{text-align:left}th{background:#1b3850;color:#f5fbff;line-height:1.35}
+tr:last-child td{border:0}tbody tr:nth-child(even){background:#142a40}
+footer{margin-top:2rem;padding-top:1rem;border-top:1px solid #38546e}
+@media(max-width:620px){table{min-width:32rem}th:first-child,td:first-child{min-width:8.5rem}}
+@media print{:root{color-scheme:light}body{background:white;color:#111}p,a{color:#222}article,th,tbody tr:nth-child(even){background:white;color:#111}th{color:#111}nav{display:none}.table-scroll{overflow:visible}}
+</style></head><body><main><header>
+<nav aria-label="Pliki"><a href="../START.html">Wszystkie pokazy</a><a href="Opracowanie_AOA_przestoje_i_ryzyko.pdf">Opracowanie PDF</a><a href="Dane_Monte_Carlo.csv" download>Dane Monte Carlo CSV</a></nav>
+<h1>Przestoje dostawy i ryzyko w AOA</h1><p>Porównania pokazują, kiedy awaria zużywa zapas czasu, kiedy opóźnia zlecenia i jak zmienia wynik po uzupełnieniu komponentów. W wariantach deterministycznych przestoje mają podane granice czasowe. Monte Carlo opisuje oddzielne próby losowe. STO oznacza sumę dodatnich opóźnień, a ε dopuszczalny przyrost STO względem minimum.</p><nav aria-label="Spis treści">
+<a href="#przestoje">Przestoje i zapas czasu</a>
+<a href="#kolejki">Dostawy i dwie kolejki</a>
+<a href="#mopt-mzo">Limit STO odpad i koszt kary</a>
+<a href="#monte-carlo">Porównania Monte Carlo</a>
+</nav></header>
+<section id="przestoje"><h2>Przestoje i zapas czasu</h2>
+<article><h3>Ten sam postój na M1 i M2</h3>
+<p>Plan MT obejmuje cztery zlecenia i dwie maszyny. Przestój trwa od 8. do 11. minuty. Na M1 przerywa pracę nad Z3. Na M2 mieści się w wolnym oknie od 8. do 12. minuty.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Ten sam postój na M1 i M2"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Koniec produkcji [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>16</td><td>0</td></tr><tr><td>Postój M1</td><td>19</td><td>6</td></tr><tr><td>Postój M2</td><td>16</td><td>0</td></tr><tr><td>M1 w oknach 8–11 i 10–13</td><td>21</td><td>10</td></tr></tbody></table></div>
+<p>Dwa nakładające się okna na M1 tworzą okres od 8. do 13. minuty, więc wspólna przerwa trwa 5 minut.</p>
+</article>
+<article><h3>7. Awaria w trakcie przezbrojenia</h3>
+<p><b>Dane:</b> Proces i przezbrojenia. <b>Ustawienia:</b> MT, M1, STO.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="7. Awaria w trakcie przezbrojenia"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Odcinki przezbrojenia Z2 [min]</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>8–9,8</td><td>33,05</td><td>0</td></tr><tr><td>Awaria od 9 do 12 min</td><td>8–9 i 12–12,8</td><td>36,05</td><td>2,75</td></tr><tr><td>Awaria od 40 do 43 min</td><td>8–9,8</td><td>33,05</td><td>0</td></tr></tbody></table></div>
+<p>W <b>Operacjach</b> widać, że po naprawie pozostaje 0,8 min przezbrojenia. Po ostatnim zleceniu nie ma już operacji, którą przestój mógłby przesunąć.</p>
+</article>
+<article><h3>14. Równoczesny przestój dwóch maszyn</h3>
+<p><b>Dane:</b> Wąskie gardło. <b>Ustawienia:</b> MT, M1 i M2, STO. Każda awaria zaczyna się w 1. i kończy w 7. minucie.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="14. Równoczesny przestój dwóch maszyn"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>42</td><td>8</td></tr><tr><td>Tylko M1</td><td>48</td><td>32</td></tr><tr><td>Tylko M2</td><td>47</td><td>28</td></tr><tr><td>M1 i M2 jednocześnie</td><td>48</td><td>32</td></tr></tbody></table></div>
+<p>Przy dwóch awariach M2 jest gotowa w 7. minucie, a Z1 opuszcza M1 w 8. minucie. Wspólny wzrost STO to 24 min. Suma wzrostów w oddzielnych próbach wynosi 44 min, więc efekt wspólny to <b>−20 min</b>.</p>
+</article>
+<article><h3>15. Ten sam koniec, więcej opóźnień</h3>
+<p><b>Dane:</b> Brak X i uzupełnienie. <b>Ustawienia:</b> MT, M1 i M2, STO. W każdej próbie dodajemy jedną sztukę X, więc porównujemy trzy pełne plany z tymi samymi pięcioma zleceniami.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="15. Ten sam koniec, więcej opóźnień"><table><thead><tr><th scope="col">Wariant pełnego planu</th><th scope="col">Koniec Z2 [min]</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bez awarii</td><td>13,8</td><td>32,6</td><td>7,1</td></tr><tr><td>Awaria M1 od 4 do 8 min</td><td>17,8</td><td>32,6</td><td>8,9</td></tr><tr><td>Awaria M2 od 4 do 8 min</td><td>16,9</td><td>32,6</td><td>8,0</td></tr></tbody></table></div>
+<p>Termin Z2 to 16 min. Wolny czas przed Z3 pochłania opóźnienie w przepływie do kolejnych zleceń, ale Z2 staje się spóźnione. Między wariantami końca planu nie ma różnicy, a terminowość pojedynczych zleceń się zmienia.</p>
+</article>
+</section>
+<section id="kolejki"><h2>Dostawy i dwie kolejki</h2>
+<article><h3>Spóźniona dostawa i zatrzymanie M2</h3>
+<p>Osobny przykład MT na dwóch maszynach. Awaria obejmuje minuty 5–7, a zmiana dostawy przesuwa gotowość Z2 z 4. do 6. minuty.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Spóźniona dostawa i zatrzymanie M2"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Start Z2 na M2 [min]</th><th scope="col">Koniec [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>6</td><td>14</td><td>0</td></tr><tr><td>Tylko awaria</td><td>7</td><td>15</td><td>1</td></tr><tr><td>Tylko późniejsza dostawa</td><td>8</td><td>16</td><td>3</td></tr><tr><td>Oba zdarzenia</td><td>8</td><td>16</td><td>3</td></tr></tbody></table></div>
+<p>Po zmianie dostawy Z2 trafia na M2 już po zakończeniu awarii.</p>
+</article>
+<article><h3>8. Wcześniejsza dostawa wpada w okno awarii</h3>
+<p><b>Dane:</b> Dostawa do Z2. <b>Ustawienia:</b> MT, M1, STO. Dostawa przyjeżdża bazowo w 30. minucie. Kolejność MT to <b>Z1 → Z2 → Z3</b>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="8. Wcześniejsza dostawa wpada w okno awarii"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Gotowość Z2 [min]</th><th scope="col">Start Z2 [min]</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>30</td><td>30</td><td>37</td><td>36</td></tr><tr><td>Dostawa wcześniej o 10 min</td><td>20</td><td>20</td><td>27</td><td>16</td></tr><tr><td>Awaria M1 od 20 do 25 min</td><td>30</td><td>30</td><td>37</td><td>36</td></tr><tr><td>Wcześniejsza dostawa i awaria</td><td>20</td><td>25</td><td>32</td><td>26</td></tr></tbody></table></div>
+<p>W bazowym planie awaria mieści się w oczekiwaniu na dostawę. Gdy dostawa przyjeżdża wcześniej, zatrzymanie zabiera 5 z 10 możliwych minut skrócenia produkcji. Efekt wspólny dla STO wynosi <b>+10 min</b>.</p>
+</article>
+<article><h3>9. Z3 wraca do planu przed awarią</h3>
+<p><b>Dane:</b> Brak X i uzupełnienie. <b>Ustawienia:</b> MT, M1 i M2, STO. Dodanie jednostki do partii <b>MISSING_X</b> udostępnia komplet Z3 w 15. minucie.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="9. Z3 wraca do planu przed awarią"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Zlecenia w planie</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Brak X</td><td>4/5</td><td>28,8</td><td>0</td></tr><tr><td>Uzupełnienie X</td><td>5/5</td><td>32,6</td><td>7,1</td></tr><tr><td>Uzupełnienie X i awaria M1 od 16 do 20 min</td><td>5/5</td><td>36,6</td><td>19,1</td></tr><tr><td>Uzupełnienie X i awaria M2 od 16 do 20 min</td><td>5/5</td><td>32,6</td><td>7,1</td></tr></tbody></table></div>
+<p>Wpływ maszyn porównuj między trzema pełnymi planami. W bazie z zerowym STO brakuje Z3, którego komplet jest nieosiągalny.</p>
+</article>
+<article><h3>13. Krótszy plan po utracie materiału</h3>
+<p><b>Dane:</b> Wspólny zapas. <b>Ustawienia:</b> MT, M1 i M2, STO. Partia <b>NOW</b> zawiera dwie sztuki, <b>DELIVERY</b> trzy sztuki.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="13. Krótszy plan po utracie materiału"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Zlecenia w planie</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th></tr></thead><tbody><tr><td>Bazowy</td><td>Z1, Z2, Z3</td><td>31</td><td>34</td></tr><tr><td>Brak <b>DELIVERY</b></td><td>Z1</td><td>5</td><td>0</td></tr><tr><td>Brak obu partii</td><td>Żadne</td><td>0</td><td>0</td></tr><tr><td>Dodatkowa sztuka w <b>DELIVERY</b></td><td>Z1, Z2, Z3, Z4</td><td>33</td><td>49</td></tr></tbody></table></div>
+<p>Tabela zestawia terminowość z pokryciem zamówień. Zero w pustym planie oznacza brak naliczonych opóźnień dla dopuszczonych operacji.</p>
+</article>
+</section>
+<section id="mopt-mzo"><h2>Limit STO odpad i koszt kary</h2>
+<article><h3>10. Kiedy MOpt i MZO mieszczą się w limicie?</h3>
+<p><b>Dane:</b> Kompromis między terminem i odpadem. <b>Ustawienia:</b> M1, odpad arkuszy, MT, MO, MZO oraz MOpt jako odniesienie. Minimum STO wynosi 80 min, a limit to <b>80 + ε</b>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="10. Kiedy MOpt i MZO mieszczą się w limicie?"><table><thead><tr><th scope="col">ε [min]</th><th scope="col">Limit STO [min]</th><th scope="col">Arkusze MOpt</th><th scope="col">Dopuszczalne heurystyki z najmniejszym odpadem</th></tr></thead><tbody><tr><td>0</td><td>80</td><td>3</td><td>Brak</td></tr><tr><td>9</td><td>89</td><td>3</td><td>Brak</td></tr><tr><td>10</td><td>90</td><td>2</td><td>MO</td></tr><tr><td>20</td><td>100</td><td>2</td><td>MO</td></tr><tr><td>179</td><td>259</td><td>2</td><td>MO</td></tr><tr><td>180</td><td>260</td><td>2</td><td>MO i MZO</td></tr></tbody></table></div>
+<p>MZO zawsze układa <b>Z3 → Z4 → Z2 → Z1</b>, zużywa 2 arkusze i ma STO 260 min. Dopiero ε=180 czyni go dopuszczalnym. W ostatnim punkcie remis MO i MZO dotyczy odpadu. MO ma STO 90 min.</p>
+</article>
+<article><h3>12. Ułamek procenta i dodatkowy arkusz</h3>
+<p><b>Dane:</b> Proces i przezbrojenia. <b>Ustawienia:</b> MOpt, M1, odpad arkuszy i bazowe ε=0. Strata jest podawana jako procent powierzchni jednego arkusza.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="12. Ułamek procenta i dodatkowy arkusz"><table><thead><tr><th scope="col">Strata Z2</th><th scope="col">ε [min]</th><th scope="col">Arkusze w starej kolejności</th><th scope="col">Arkusze w nowym planie</th><th scope="col">STO nowego planu [min]</th></tr></thead><tbody><tr><td>20%</td><td>0</td><td>2</td><td>2</td><td>0</td></tr><tr><td>20,01%</td><td>0</td><td>3</td><td>3</td><td>0</td></tr><tr><td>20,01%</td><td>4,8</td><td>3</td><td>2</td><td>4,8</td></tr></tbody></table></div>
+<p>Z1 zajmuje 45%, a Z2 35% arkusza. Przy 20% straty para zajmuje dokładnie 100%. W ostatnim wariancie MOpt zmienia kolejność na <b>Z1 → Z3 → Z2 → Z4</b>, żeby Z1 i Z3 zajęły pierwszy arkusz.</p>
+</article>
+<article><h3>11. Tolerancja kary podczas awarii</h3>
+<p><b>Dane:</b> Zmiana lidera. <b>Ustawienia:</b> MT, M1, koszt opóźnień. Z1 dostaje 8 minut tolerancji, a przestój wypada od 3. do 7. minuty.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="11. Tolerancja kary podczas awarii"><table><thead><tr><th scope="col">Wariant</th><th scope="col">Koniec planu [min]</th><th scope="col">STO [min]</th><th scope="col">Koszt [j.p.]</th></tr></thead><tbody><tr><td>Bazowy</td><td>23</td><td>14</td><td>14</td></tr><tr><td>Sama tolerancja</td><td>23</td><td>14</td><td>10</td></tr><tr><td>Sama awaria</td><td>27</td><td>30</td><td>30</td></tr><tr><td>Tolerancja i awaria</td><td>27</td><td>30</td><td>22</td></tr></tbody></table></div>
+<p>Tolerancja przesuwa początek naliczania kary dla Z1. Pozostałe terminy i czasy wykonania można sprawdzić w zakładce <b>Zlecenia i komponenty</b>.</p>
+</article>
+</section>
+<section id="monte-carlo"><h2>Porównania Monte Carlo</h2>
+<article><h3>Ta sama szansa awarii na dwóch maszynach</h3>
+<p>Porównujemy ten sam plan MT. M1 ma 8 minut pracy, a M2 40 minut. W oddzielnych profilach MTBF jest równy czasowi pracy aktywnej maszyny, a średni czas naprawy wynosi 5 minut. Teoretyczna szansa przynajmniej jednej awarii wynosi w obu profilach około 63,21%.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Ta sama szansa awarii na dwóch maszynach"><table><thead><tr><th scope="col">Profil</th><th scope="col">Próby z awarią</th><th scope="col">Średni koniec [min]</th><th scope="col">P90 końca [min]</th><th scope="col">P90 STO [min]</th></tr></thead><tbody><tr><td>Tylko M1</td><td>63,06%</td><td>43,33</td><td>47,38</td><td>29,24</td></tr><tr><td>Tylko M2</td><td>63,06%</td><td>46,94</td><td>54,22</td><td>40,25</td></tr></tbody></table></div>
+<p>Nominalny koniec planu to 42 min. Udział prób kończących się o czasie nominalnym wśród prób z awarią wynosi 60,93% dla M1 i 0% dla M2.</p>
+</article>
+<article><h3>Brak X i ponowne dopuszczenie Z3</h3>
+<p>W obu profilach awarii MTBF wynosi 25 minut na maszynę, a średni czas naprawy 3 minuty. Przed i po uzupełnieniu X są to różne portfele zleceń. Metody porównujemy osobno w każdym stanie zapasu.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Brak X i ponowne dopuszczenie Z3"><table><thead><tr><th scope="col">Zapas</th><th scope="col">Metoda</th><th scope="col">Zlecenia</th><th scope="col">Nominalny koszt [j.p.]</th><th scope="col">Średni koszt [j.p.]</th><th scope="col">P90 kosztu [j.p.]</th></tr></thead><tbody><tr><td>Brak X</td><td>MOpt</td><td>4/5</td><td>0,00</td><td>3,30</td><td>9,83</td></tr><tr><td>Brak X</td><td>MT</td><td>4/5</td><td>0,00</td><td>0,76</td><td>1,97</td></tr><tr><td>Brak X</td><td>Robust MC</td><td>4/5</td><td>0,00</td><td>0,76</td><td>1,97</td></tr><tr><td>X uzupełniony</td><td>MOpt</td><td>5/5</td><td>11,35</td><td>20,37</td><td>38,01</td></tr><tr><td>X uzupełniony</td><td>MT</td><td>5/5</td><td>21,70</td><td>31,51</td><td>52,86</td></tr><tr><td>X uzupełniony</td><td>Robust MC</td><td>5/5</td><td>11,35</td><td>20,37</td><td>38,01</td></tr></tbody></table></div>
+<p>Bez komponentu X MT i Robust MC wybierają tę samą kolejność. Po uzupełnieniu X Robust MC i MOpt wybierają tę samą kolejność.</p>
+</article>
+<article><h3>Jak czytać wyniki</h3>
+<p>Każdy wiersz opiera się na 20 000 prób walidacyjnych z ziarnem 20261125. Robust MC wybiera kolejność w osobnej serii 2500 prób z ziarnem 20261123. P90 to 90. percentyl wyników. Parametry awarii i napraw są syntetyczne.</p>
+<p>Te wyniki pochodzą z innych planów i innych parametrów niż badanie na 1200 wspólnych kalendarzach w głównym opracowaniu Robust Monte Carlo.</p>
+</article>
+</section>
+<footer><p>Wyniki: tryb inżynierski AOA, lekcje 5–15 oraz obliczenia Monte Carlo na danych „Wąskie gardło” i „Uzupełnienie X”.</p><a href="../START.html">Wróć do spisu pokazów</a></footer></main></body></html>
