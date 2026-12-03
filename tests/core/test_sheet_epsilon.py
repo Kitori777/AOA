@@ -110,7 +110,11 @@ def test_existing_waste_mode_reproduces_paper(epsilon, sto, waste, sheets):
         list(mopt["flowshop_solution"].source_jobs), solution=mopt["flowshop_solution"]
     )
     assert "Odpad [% arkusza]" in tree[0].details and f"ε={epsilon:g}" in tree[0].details
-    assert len([n for n in tree if n.chosen and n.parent_id]) == 4
+    assert len([n for n in tree if n.chosen and n.parent_id]) == 3
+    if epsilon == 10:
+        leaves = [node for node in tree if node.leaf]
+        assert [node.node_id for node in leaves] == ["B4", "B7", "B9", "B10"]
+        assert sum("Arkusze=2, odpad=20%" in node.details for node in leaves) == 2
     context = EngineeringContext(SOURCE, 1, "total", "test", objective="waste", epsilon_min=epsilon)
     rows = comparison_rows(results, context)
     assert all(r["epsilon_min"] == epsilon and r["minimum_sto_min"] == 80 for r in rows)

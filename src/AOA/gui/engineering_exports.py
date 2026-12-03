@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from AOA.core.esm_costs import OBJECTIVES
-from AOA.core.esm_project import ESM_TIME_MODES
+from AOA.core.esm_project import ESM_TIME_MODES, esm_tree_counts
 from AOA.core.sheet_waste import waste_description
 
 METHOD_LABELS = {
@@ -18,6 +18,7 @@ METHOD_LABELS = {
     "MO": "MO / SPT",
     "MZO": "MZO / LPT",
     "MOPT": "MOpt",
+    "MOST": "MOST",
     "ECO_WASTE": "ECO Waste",
     "COMPONENT_READY_EDD": "Component Ready + EDD",
     "ROBUST_MC": "Robust Monte Carlo",
@@ -68,6 +69,8 @@ def _risk(result: dict) -> tuple[dict, str]:
 def comparison_rows(results: list[dict], context: EngineeringContext) -> list[dict]:
     rows = []
     for rank, result in enumerate(results, 1):
+        counts = esm_tree_counts(result)
+        solution = result.get("flowshop_solution")
         risk, series = _risk(result)
         available = risk.get("available", False)
         rows.append(
@@ -88,6 +91,25 @@ def comparison_rows(results: list[dict], context: EngineeringContext) -> list[di
                 "limit_sto_min": result.get("sto_limit_min", ""),
                 "w_limicie_sto": result.get("within_sto_limit", ""),
                 "czas_obliczen_s": result.get("elapsed_s", ""),
+                "czas_do_pierwszego_planu_s": result.get("first_plan_s", ""),
+                "czas_do_najlepszego_wyniku_s": result.get("best_found_s", ""),
+                "stany_do_najlepszego_wyniku": result.get("best_found_states", ""),
+                "liscie": counts.get("liscie", ""),
+                "bloki_najlepszej_sciezki": counts.get("bloki_najlepszej_sciezki", ""),
+                "bloki_pierwszej_sciezki_most": len(solution.initial_trace)
+                if result["method"] == "MOST" and solution
+                else "",
+                "wartosc_celu_pierwszej_sciezki_most": result["initial_objective"]
+                if result["method"] == "MOST" and solution
+                else "",
+                "kolejnosc_pierwszej_sciezki_most": " -> ".join(result.get("initial_order", ())),
+                "pierwszy_blok_z_wynikiem": counts.get("pierwszy_blok_z_wynikiem", ""),
+                "etykiety_galezi": counts.get("etykiety_galezi", ""),
+                "pelne_plany": counts.get("pelne_plany", ""),
+                "odciete_galezie": counts.get("odciete_galezie", ""),
+                "zakres_drzewa": counts.get("zakres_drzewa", ""),
+                "pelne_plany_przeszukania": solution.leaves if solution else "",
+                "odciecia_przeszukania": solution.pruned if solution else "",
                 "status_optimum": result.get("optimality_status", ""),
                 "opis_statusu": PROOF_LABELS.get(result.get("optimality_status", ""), "brak oceny"),
                 "status_dopuszczonej_czesci": result.get("admitted_optimality_status", ""),

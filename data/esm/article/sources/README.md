@@ -16,12 +16,23 @@ aby aplikacja, testy i zapisane ścieżki nadal działały.
 
 - ART3, przykład 2/W2: tabela 4 wskazuje 330 jako minimum. Dla tych samych danych
   kolejność Z1 → Z3 → Z5 → Z4 → Z2 daje 300. Manifest danych zachowuje obie wartości.
-- Dla potwierdzonego optimum jednomaszynowego STO lub kosztu, przy dostępności
-  wszystkich zleceń od startu i stałych czasach obróbki, widok drzewa stosuje
-  rozgałęzianie od końca według ART3. W pozostałych konfiguracjach widok pokazuje
-  ślad solvera przepływowego AOA, który rozbudowuje kolejność od początku.
-- ESM jest przykładem jednomaszynowym. Domyślny wybór 3 maszyn w aplikacji jest
-  eksperymentem rozszerzającym notatkę; do jej odtworzenia ustaw 1 maszynę.
+  Spośród 120 permutacji tylko ta kolejność osiąga 300 j.p. Pełny przebieg AOA
+  wyznacza 13 bloków, z rozwiązaniem bazowym 350 j.p. w B5 i optimum w B8.
+  Artykuł publikuje dla tego wariantu tabelę wyników. Rysunki 2–6 dotyczą
+  wcześniejszego przykładu z czterema zleceniami.
+- Przy stałych czasach obróbki, gotowości od startu i potwierdzonym optimum
+  widok odtwarza rozgałęzianie od końca według ART3, MPER 2017 oraz
+  dwumaszynowego wariantu kosztowego. Jednomaszynowy MOpt-ε stosuje etapy
+  MPER 2014. Rysunek używa prostokątnych bloków Bᵢ i przekreślonych etykiet
+  dla odciętych gałęzi. Pozostałe konfiguracje pokazują ślad solvera AOA.
+- MPER 2017, przykład 4 ma różne terminy Z4 w tabeli 7 (50 min, 11 bloków)
+  i na rysunku 11 (40 min, 9 bloków). Każdy wariant ma osobny CSV.
+- Dwumaszynowy przykład kosztowy P3 odtwarza 19, 23, 32 i 44 bloki dla W1–W4.
+  Dla W4 AOA wyświetla osiem ukończonych liści, w tym grupy równoważnych
+  prefiksów. Tabela 6 podaje siedem liści. Dolne ograniczenie i rzeczywiste
+  koszty pozostają widoczne w blokach.
+- ESM jest przykładem jednomaszynowym. Trzy maszyny dla tego samego pliku
+  to rozszerzenie modelu, które można wybrać w ustawieniach.
 - Notatka ESM zawiera także przykład (a) z 3 zleceniami (minimum STO 10 min).
   Nie ma go jako oddzielnej pozycji na liście przykładów. Jej reguła MZa
   sortuje według `termin − czas`; MZO w programie jest regułą LPT, według

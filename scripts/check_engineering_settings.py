@@ -7,6 +7,7 @@ import json
 import time
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 import customtkinter as ctk
 
@@ -50,15 +51,15 @@ def main() -> None:
     try:
         wait(lambda: bool(page.jobs))
         panel = page.settings_panel
-        assert panel.count_var.get() == "Wybrano 4 z 7"
+        assert panel.count_var.get() == "Wybrano 4 z 8"
         assert "3,33 min" in panel.example_var.get()
         assert panel.objective_rows["sto"].cget("border_color") == ACCENT
         page.preset_buttons["extra"].invoke()
-        assert panel.count_var.get() == "Wybrano 3 z 7"
+        assert panel.count_var.get() == "Wybrano 4 z 8"
         page.method_checkboxes["ECO_WASTE"].toggle()
-        assert panel.count_var.get() == "Wybrano 2 z 7"
+        assert panel.count_var.get() == "Wybrano 3 z 8"
         page.preset_buttons["all"].invoke()
-        assert panel.count_var.get() == "Wybrano 7 z 7"
+        assert panel.count_var.get() == "Wybrano 8 z 8"
         page.preset_buttons["basic"].invoke()
         page.run_button.invoke()
         wait(lambda: bool(page.results))
@@ -73,6 +74,63 @@ def main() -> None:
         for count in range(1, 9):
             panel.machine_selector._buttons_dict[str(count)].invoke()
             assert page.machine_var.get() == str(count)
+            if count == 1:
+                assert panel.example_var.get() == "Z1 · M1: 10 min obróbki."
+                assert not panel.time_mode_menu.winfo_manager()
+            else:
+                assert panel.time_mode_menu.winfo_manager() == "grid"
+            assert page.most_tree_button.cget("state") == "disabled"
+        panel.objective_buttons["sto"].invoke()
+        panel.machine_selector._buttons_dict["1"].invoke()
+        assert page.most_tree_button.cget("state") == "normal"
+        assert page.method_checkboxes["MOST"].cget("state") == "normal"
+        assert panel.count_var.get() == "Wybrano 4 z 8"
+        with patch.object(page, "_show_figure") as show:
+            page.most_tree_button.invoke()
+            wait(lambda: show.called)
+            title, figure, note = show.call_args.args
+            assert title == "Pierwsza ścieżka MOST" and "Pierwsza ścieżka: 4" in note
+            assert figure.axes[0].get_title() == "Drzewo rozwiązania MOST"
+            figure.savefig(output / "tree-most.png", dpi=110)
+            page.most_full_tree_button.invoke()
+            title, _, note = show.call_args.args
+            assert title == "Drzewo MOST" and "Bloki przeszukania: 5" in note
+        assert any(r["method"] == "MOST" and r["sto"] == 80 for r in page.results)
+        w2 = next((DATA_DIR / "esm" / "article").rglob("*W2_koszt_300_zamiast_330.csv"))
+        page.path_var.set(str(w2))
+        page.load_selected_data()
+        page.method_checkboxes["MOST"].select()
+        page.run_button.invoke()
+        wait(lambda: bool(page.results))
+        counts = {
+            result["method"]: (
+                page.result_tree.set(iid, "tree_blocks"),
+                page.result_tree.set(iid, "tree_labels"),
+            )
+            for iid, result in page.result_by_iid.items()
+        }
+        assert counts["MOPT"] == ("13", "37")
+        assert counts["MOST"] == ("21", "50")
+        assert counts["MT"] == ("—", "—")
+        with patch.object(page, "_show_figure") as show:
+            page.most_full_tree_button.invoke()
+            _, whole, _ = show.call_args.args
+            views = show.call_args.kwargs["branch_views"]
+            detail = next(render() for label, render in views.items() if "→ Z2" in label)
+            assert detail.bbox.width < whole.bbox.width
+            assert len(detail.axes[0].patches) < len(whole.axes[0].patches)
+            whole.savefig(output / "tree-most-art3-w2.png", dpi=90)
+            detail.savefig(output / "tree-most-art3-w2-z2.png", dpi=110)
+        page.path_var.set(str(DATA_DIR / "esm/esm_jobs.csv"))
+        page.load_selected_data()
+        panel.machine_selector._buttons_dict["3"].invoke()
+        assert page.method_checkboxes["MOST"].cget("state") == "normal"
+        panel.machine_selector._buttons_dict["8"].invoke()
+        assert page.most_tree_button.cget("state") == "normal"
+        with patch.object(page, "_show_figure") as show:
+            page.most_tree_button.invoke()
+            wait(lambda: show.called)
+            assert next(r for r in page.results if r["method"] == "MOST")["machine_count"] == 8
         panel.machine_selector._buttons_dict["3"].invoke()
         panel.time_mode_menu.set(ESM_TIME_MODES["per_machine"])
         panel.time_mode_menu.cget("command")(ESM_TIME_MODES["per_machine"])

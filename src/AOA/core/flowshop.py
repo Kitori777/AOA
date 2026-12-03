@@ -15,7 +15,7 @@ from time import perf_counter
 from AOA.core.esm_costs import cost_parameters, job_penalty, objective_value, validate_objective
 from AOA.core.optimization.models import Job
 
-FLOW_METHODS = ("MT", "MO", "MZO", "MOPT", "ECO_WASTE", "COMPONENT_READY_EDD", "ROBUST_MC")
+FLOW_METHODS = ("MT", "MO", "MZO", "MOPT", "MOST", "ECO_WASTE", "COMPONENT_READY_EDD", "ROBUST_MC")
 
 
 @dataclass(frozen=True)
@@ -38,11 +38,13 @@ class FlowShopResult:
     trace: dict[tuple[int, ...], dict] = field(default_factory=dict)
     visited: int = 0
     pruned: int = 0
+    leaves: int = 0
     improvements: int = 0
     elapsed_s: float = 0.0
     confirmed: bool = False
     stop_reason: str = ""
     lower_bound: float = 0.0
+    initial_trace: dict[tuple[int, ...], dict] = field(default_factory=dict)
 
 
 def validate_flowshop(jobs: Sequence[Job], n_machines: int) -> None:
@@ -320,8 +322,16 @@ def solve_flowshop(
         tuple(index_by_id[j.job_id] for j in flowshop_order(admitted, method, n_machines))
         for method in ("MT", "MO", "MZO")
     ]
-    best_order = min(seeds, key=sequence_key)
+    best_order = seeds[0]
     best_key = sequence_key(best_order)
+    first_plan_s = best_found_s = perf_counter() - started
+    best_found_states = 0
+    for seed in seeds[1:]:
+        key = sequence_key(seed)
+        if key < best_key:
+            if key[0] < best_key[0]:
+                best_found_s = perf_counter() - started
+            best_order, best_key = seed, key
     initial_sto = sequence_sto(best_order)
     initial_objective = best_key[0]
     # Insertion descent is deterministic and supplies a useful incumbent even
@@ -335,6 +345,8 @@ def solve_flowshop(
                 candidate = remaining[:position] + (best_order[i],) + remaining[position:]
                 key = sequence_key(candidate)
                 if key < best_key:
+                    if key[0] < best_key[0]:
+                        best_found_s = perf_counter() - started
                     best_order, best_key, improving = candidate, key, True
 
     result = FlowShopResult(evaluation={}, source_jobs=tuple(jobs))
@@ -409,7 +421,7 @@ def solve_flowshop(
     def visit(
         path: tuple[int, ...], mask: int, available: tuple[float, ...], score: float, waste: float
     ) -> None:
-        nonlocal best_order, best_key, best_from_search
+        nonlocal best_order, best_key, best_from_search, best_found_s, best_found_states
         if result.stop_reason:
             return
         if result.visited >= max_states or perf_counter() - started >= time_limit_s:
@@ -423,11 +435,15 @@ def solve_flowshop(
             record(path, available, score, waste, lower, "pruned")
             return
         if mask == 0:
+            result.leaves += 1
             key = (
                 *search_key(score, waste, available[-1]),
                 tuple(jobs[i].job_id for i in path),
             )
             if key < best_key:
+                if key[0] < best_key[0]:
+                    best_found_s = perf_counter() - started
+                    best_found_states = result.visited
                 best_order, best_key = path, key
                 best_from_search = True
                 result.improvements += 1
@@ -522,6 +538,9 @@ def solve_flowshop(
             "search_pruned": result.pruned,
             "search_improvements": result.improvements,
             "elapsed_s": result.elapsed_s,
+            "first_plan_s": first_plan_s,
+            "best_found_s": best_found_s,
+            "best_found_states": best_found_states,
             "lower_bound": result.lower_bound,
             "initial_sto": initial_sto,
             "seed_sto": seed_sto,

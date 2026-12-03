@@ -8,34 +8,13 @@ from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import EsmTreeNode, build_esm_gantt_rows
 from AOA.core.sheet_waste import waste_description
 from AOA.core.visualization_service import build_solution_tree_figure_from_records
+from AOA.gui.article_tree import build_article_tree_figure
 
 
 def build_mopt_tree_figure(nodes: list[EsmTreeNode]) -> Figure:
-    backward = bool(nodes and nodes[0].label == "B1 | Start")
-    legend = (
-        "od końca | zielone = wybrana ścieżka, żółte = sprawdzone"
-        if backward
-        else "zielone = najlepsza ścieżka, żółte = sprawdzone, czerwone = odcięcia"
-    )
-    records = [
-        {
-            "id": node.node_id,
-            "parent": node.parent_id,
-            "label": node.label,
-            "details": node.details,
-            "edge_label": node.edge_label,
-            "level": str(node.depth),
-            "score": f"{node.score:g}",
-            "is_best": "1" if node.chosen else "0",
-            "status": node.status,
-        }
-        for node in nodes
-    ]
-    return build_solution_tree_figure_from_records(
-        records,
-        title=f"Drzewo rozwiazania MOpt | {legend}",
-        detail_line_limit=8,
-    )
+    if nodes:
+        return build_article_tree_figure(nodes)
+    return build_solution_tree_figure_from_records([], title="Drzewo MOpt")
 
 
 COLORS = (
@@ -221,6 +200,7 @@ GANTT_METHOD_LABELS = {
     "MO": "MO / SPT",
     "MZO": "MZO / LPT",
     "MOPT": "MOpt",
+    "MOST": "MOST",
     "ECO_WASTE": "ECO Waste",
     "COMPONENT_READY_EDD": "Component Ready + EDD",
     "ROBUST_MC": "Robust Monte Carlo",

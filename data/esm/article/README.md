@@ -16,6 +16,11 @@ Przeniesione CSV zachowują dotychczasowe nazwy i zawartość.
 | `esm_paper_03.csv` | 5 | 6 | 2 | 3 | 1 |
 | `esm_paper_04.csv` | 7 | 7 | 2 | 4 | 0 |
 
+W przykładzie 4 tabela 7 podaje termin Z4 równy 50 min. Z tą wartością
+powstaje 11 bloków. Rysunek 11 podstawia 40 min. Oddzielny plik
+[`mper_2017_rys_11.csv`](mper_2017_rys_11.csv) daje 9 bloków i liście B4,
+B7 i B9 jak na rysunku. W obu wariantach minimum STO wynosi 0 min.
+
 W programie wybierz przykład oznaczony „MPER 2017”. Odtworzenie publikacji
 wymaga dwóch maszyn i **Oryginalnych czasów etapów z pliku**. Wybranie innej
 liczby maszyn przelicza czasy w programie i jest osobnym eksperymentem.

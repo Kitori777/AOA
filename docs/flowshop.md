@@ -2,6 +2,7 @@
 
 Główny plik: `data/esm/esm_jobs.csv`. Zachowuje jeden czas na zlecenie.
 Po uruchomieniu strony wybrane są 3 maszyny i metody MT, MO, MZO, MOpt.
+Plik z czasami operacji ustawia liczbę maszyn z CSV.
 Program tworzy operacje w pamięci podczas obliczeń; CSV nie jest zmieniany.
 
 ## Jeden plik i liczba maszyn wybierana w programie
@@ -70,6 +71,7 @@ ostatniej operacji wskazuje spóźnienie; pionowe linie to terminy.
 | MO / SPT | rosnąca suma czasów na wybranych maszynach | heurystyka |
 | MZO / LPT | malejąca suma czasów na wybranych maszynach | heurystyka |
 | MOpt | podział i ograniczenia, dolne granice, dominacja | optimum po ukończeniu przeglądu |
+| MOST | rozgałęzianie od końca według opóźnienia i zapasu czasu | optimum po ukończeniu przeglądu |
 | ECO Waste | grupowanie materiałów/kształtów i poprawianie kolejności według STO/odpadu/Cmax | heurystyka |
 | Component Ready + EDD | gotowe komponenty, termin, następnie poprawianie kolejności | heurystyka |
 | Robust Monte Carlo | wybór spośród kandydatów według ryzyka opóźnień | ocena ryzyka, bez dowodu optimum |
@@ -93,10 +95,73 @@ Pomocnicza poprawa rozwiązania początkowego jest wykonywana także przy
 zerowym budżecie przeszukiwania. Solver nie wylicza wszystkich remisujących
 kolejności i nie gwarantuje leksykograficznie pierwszego optimum.
 
-Zielony oznacza najlepszą ścieżkę, żółty stan sprawdzony, a czerwony rzeczywiste
-odcięcie przez granicę lub dominację. Gdy najlepszy wynik pochodzi z rozwiązania
-początkowego, odtworzone prefiksy są tak oznaczone. Status w korzeniu mówi,
-czy optimum potwierdzono. Gałąź ukryta przez limit widoku nie oznacza odcięcia.
+Gdy najlepszy wynik pochodzi z rozwiązania początkowego, odtworzone prefiksy
+są tak oznaczone. Status w korzeniu mówi, czy optimum potwierdzono. Gałęzie
+pominięte przez limit widoku nie są oznaczane jako odcięte.
+
+## MOST dla 1–8 maszyn
+
+MOST obsługuje STO i koszt opóźnień na 1–8 maszynach. Zlecenia muszą być gotowe
+od chwili 0, a czasy przezbrojeń równe 0. Niech S oznacza sumę czasów jeszcze
+nieustawionych zleceń, tᵢ czas obróbki, a Dᵢ termin. Dla kosztu do terminu
+dolicza się tolerancję, a kᵢ oznacza stawkę kary. Dla STO kᵢ = 1.
+
+- Bieżące opóźnienie wynosi aᵢ = max(0, S − Dᵢ), a składnik celu pᵢ = kᵢ · aᵢ.
+- Zapas czasu wynosi rᵢ = Dᵢ − tᵢ. W pierwszej kolejności sprawdzane są
+  zlecenia z aᵢ = 0. W ramach każdej grupy decyduje rosnący priorytet
+  qᵢ = aᵢ + rᵢ, a przy remisie identyfikator zlecenia.
+- Priorytet qᵢ ustala kolejność badania. Gałąź jest odcinana, gdy dolne
+  ograniczenie przekracza wynik najlepszego pełnego planu lub gdy nie może
+  poprawić żadnego kryterium w porównaniu z planem o tej samej wartości celu.
+
+Na wielu maszynach dla każdego kandydata oblicza się optymistyczne
+chwile zwolnienia maszyn po pozostałych zleceniach. Następnie symuluje
+się jego przejście maszynę po maszynie, z uwzględnieniem oczekiwania,
+gdy maszyna zwolni się później. Uzyskany czas służy do obliczenia aᵢ.
+Zapas czasu uwzględnia wszystkie operacje kandydata. Dolne ograniczenie
+odtwarza sufiks od optymistycznych chwil zwolnienia każdej maszyny po
+prefiksie. Wartość pełnego planu pochodzi z harmonogramu całej trasy.
+Definicje i uzasadnienie ograniczeń opisuje [podrozdział MOST](Podrozdzial_MOST.pdf).
+
+W `esm_jobs.csv` priorytety początkowe dla Z1–Z4 wynoszą 170, 160, 80 i 130.
+MOST ustawia od końca Z3, Z1 i Z4. Pełny plan Z2 → Z4 → Z1 → Z3 daje STO 80 min.
+Blok po ustawieniu Z1 na końcu ma bieżące STO 30 min. Jego trzy kontynuacje
+dają co najmniej 170, 90 i 140 min, więc zostają odcięte. Drzewo ma pięć
+bloków, w tym jeden liść z pełnym planem.
+
+Widok **Pierwsza ścieżka MOST** pokazuje cztery bloki tego harmonogramu.
+Przycisk **Pokaż drzewo przeszukania MOST** pokazuje również blok B5
+i odcięcia. CSV podaje osobno liczbę bloków pierwszej ścieżki oraz jej
+wartość celu. Na jednej maszynie w ART3 2/W2 pierwsza ścieżka wybiera Z5
+na końcu. Już samo Z5 kosztuje wtedy 320 j.p., a cały plan 470 j.p.
+Optimum 300 j.p. pojawia się dopiero po sprawdzeniu innych gałęzi.
+
+W porównaniu czasu `czas_do_pierwszego_planu_s` oznacza pierwszą wykonalną
+kolejność. `czas_do_najlepszego_wyniku_s` oznacza chwilę, w której metoda
+po raz pierwszy uzyskała końcową wartość głównego kryterium. Czas całych
+obliczeń obejmuje również sprawdzanie odcięć i potwierdzanie optimum.
+Jeżeli wyszukiwanie zakończył limit, status wyniku wskazuje brak potwierdzenia.
+MOST zapamiętuje granice dla powtarzających się zbiorów zleceń. Przy
+większych instancjach wielomaszynowych poprawia również plan początkowy
+przez przenoszenie zleceń przed sprawdzaniem gałęzi.
+Przy co najmniej czterech maszynach dolne ograniczenia dla prefiksów
+od dwóch do czterech zleceń mogą zostać obliczone przez przegląd
+ich kolejności. Najwcześniejszą chwilę zwolnienia każdej maszyny i
+minimalny koszt prefiksu wyznacza się osobno, co daje dolne ograniczenia.
+Mediany dla 41 wariantów są w [porównaniu MOST i MOpt](Porownanie_MOST_MOpt.csv).
+
+Kolumna `pierwszy_blok_z_wynikiem` oznacza pierwszy blok z końcową wartością
+celu w numeracji widocznego drzewa rozgałęzianego od końca. Dla MOpt na
+większej liczbie maszyn numeracja widoku nie jest kolejnością odwiedzania.
+`stany_do_najlepszego_wyniku` liczy faktycznie odwiedzone stany
+przeszukania do uzyskania tej wartości. Zero oznacza wynik uzyskany
+w fazie budowania lub poprawiania planu początkowego. Wyniki zestawiono
+w [porównaniu bloków](Porownanie_blokow_MOST_MOpt.csv).
+
+Przy równym koszcie lub STO dodatkowa dolna granica odpadu obejmuje
+znane przejścia w sufiksie, najtańsze wejście z prefiksu do sufiksu
+i wagę najtańszego drzewa rozpinającego pozostałe zlecenia. Każde
+połączenie tego drzewa wycenia się w tańszym z dwóch kierunków.
 
 ## Zgodność z artykułem
 
@@ -104,13 +169,21 @@ Komplet pięciu wykorzystanych dokumentów: [materiały źródłowe](../data/esm
 Notatka ESM zawiera też przykład z 3 zleceniami, który nie ma oddzielnej pozycji
 na liście. Jej reguła MZa (`termin − czas`) różni się od MZO/LPT w programie.
 Przykład czterozleceniowy odtwarzamy na jednej maszynie z minimum STO 80 min.
-Domyślne 3 maszyny oznaczają rozszerzenie modelu, a nie odtworzenie notatki.
-Po potwierdzeniu optimum dla jednej maszyny i celu STO lub kosztowego widok
-buduje kolejność od końca według ART3, jeśli zlecenia są dostępne od startu
-i czasy obróbki nie zależą od kolejności. Bloki pokazują pozostały czas
-`S0/S′`, naliczone kary `Kop` i kary kandydatów `pᵢ`. Odcięcia pojawiają
-się w bloku, z którego wychodzi gałąź. Wariant ART3 W1 odtwarza 7 bloków
-z rysunku 2. Przy pozostałych konfiguracjach widok pokazuje ślad solvera.
+Wybranie trzech maszyn dla tych danych uruchamia rozszerzenie modelu AOA.
+Przy potwierdzonym optimum, gotowości od startu i stałych czasach operacji
+widok STO i kosztu dla jednej lub dwóch maszyn buduje kolejność od końca.
+Numer `Bᵢ` odpowiada kolejności wyznaczenia bloku. Przekreślone zlecenie ma
+krótką strzałkę zakończoną bez kolejnego bloku. Na jednej maszynie blok
+pokazuje pozostały czas, sumę naliczonych kar i wartość `p(i)` dla kandydatów.
+Na dwóch maszynach liść podaje zarówno ograniczenie `Sbrk`, jak i właściwe
+STO lub koszt po uwzględnieniu oczekiwania na M2. ART3 1/W1 daje 7 bloków.
+Jednomaszynowy widok MOpt-ε najpierw ustala minimum STO, a następnie rozwija
+dodatkowe gałęzie dopuszczone przez ε i rozlicza arkusze w liściach.
+W pozostałych konfiguracjach widok korzysta ze śladu solvera AOA i pokazuje
+kolejność od początku. Drzewo powstaje po każdym przeliczeniu z bieżących
+danych i ustawień. Zielona gałąź wskazuje plan MOpt, żółta plan MT, a
+czerwona pozostałą alternatywę. Przekreślenie oznacza rzeczywiste odcięcie.
+W widoku publikacji żółty pokazuje tylko fragmenty MT obecne w jej drzewie.
 
 Źródło: A. Jardzioch, R. Dylewski, “Determining the minimum sum of production
 order delays in a two-machine system”, MPER 8(3), 2017, 31–39,
@@ -227,6 +300,15 @@ katalogu danych zainstalowanej aplikacji nadal nie są automatycznie nadpisywane
 6. W oknie Ganttów kliknij **Zapisz wszystkie Gantty** i wybierz folder.
    Powstanie osobny folder `esm_gantty_<czas>` z PNG i SVG każdej zakładki 2 × 2.
    Eksport obejmuje także zakładki, które nie są aktualnie widoczne.
+
+Kolumna `liscie` liczy wszystkie widoczne bloki B według przyjętej
+nazwy w eksporcie. `etykiety_galezi` liczy wszystkie pola Z między blokami,
+w tym pola przekreślone. `odciete_galezie` podaje liczbę przekreślonych
+pól, a `pelne_plany` liczbę bloków z kompletnym harmonogramem. Widok
+obejmuje do 45 bloków. Kolumny `pelne_plany_przeszukania` i
+`odciecia_przeszukania` podają liczniki faktycznego przeszukania niezależnie
+od limitu widoku. Dla odpadu arkuszy liczniki przeszukania dotyczą etapu
+minimalizacji odpadu w granicy STO.
 
 CSV wynikowy ma kodowanie UTF-8 z BOM, separator średnik i przecinek dziesiętny,
 aby łatwo otwierał się w polskim Excelu. Eksport zawiera ścieżkę źródła, SHA-256

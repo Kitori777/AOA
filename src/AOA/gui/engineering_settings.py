@@ -9,6 +9,7 @@ import customtkinter as ctk
 
 from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import ESM_MAX_MACHINES, ESM_TIME_MODES, prepare_esm_flow_jobs
+from AOA.core.most import most_available
 from AOA.core.optimization.models import Job
 from AOA.gui.theme import COLORS
 
@@ -92,9 +93,10 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         ctk.CTkLabel(machine_row, text="1–8", text_color=COLORS["text_muted"], width=40).pack(
             side="left", padx=(8, 0)
         )
-        ctk.CTkLabel(
-            self.production_card, text="Jak rozłożyć czas zlecenia?", font=("Segoe UI", 13, "bold")
-        ).grid(row=4, column=0, sticky="w", padx=18, pady=(16, 5))
+        self.time_mode_label = ctk.CTkLabel(
+            self.production_card, text="Czasy obróbki na maszynach", font=("Segoe UI", 13, "bold")
+        )
+        self.time_mode_label.grid(row=4, column=0, sticky="w", padx=18, pady=(16, 5))
         self.time_mode_menu = ctk.CTkOptionMenu(
             self.production_card,
             variable=time_mode_var,
@@ -115,7 +117,7 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         example.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             example,
-            text="TAK ZOSTANIE POLICZONY CZAS",
+            text="CZASY OPERACJI DLA PIERWSZEGO ZLECENIA",
             font=("Segoe UI", 10, "bold"),
             text_color=COLORS["text_muted"],
         ).grid(row=0, column=0, sticky="w", padx=12, pady=(8, 0))
@@ -333,6 +335,10 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
             self.epsilon_row.grid_remove()
         selected = {method for method, variable in self.method_vars.items() if variable.get()}
         available = set(self.method_vars) - ({"ROBUST_MC"} if objective == "waste" else set())
+        machines = int(self.machine_var.get())
+        admitted = [job for job in self._jobs if job.stock_status != "UNSCHEDULABLE"]
+        if not admitted or not most_available(admitted, machines, objective):
+            available.discard("MOST")
         self.count_var.set(f"Wybrano {len(selected & available)} z {len(available)}")
         basic = {"MT", "MO", "MZO", "MOPT"}
         groups = {
@@ -355,7 +361,7 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
             text=(
                 "Odpad arkuszy: 6 metod deterministycznych. Robust jest niedostępny, ponieważ ε ogranicza STO bez losowych awarii."
                 if objective == "waste"
-                else "Podstawowe: MT, MO, MZO, MOpt. Rozszerzone: ECO, Komponenty, Robust."
+                else "MOST: 1–8 maszyn, zlecenia gotowe od chwili 0, bez czasów przezbrojeń."
             )
         )
         if not self._jobs:
@@ -367,8 +373,14 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
             (key for key, label in ESM_TIME_MODES.items() if label == self.time_mode_var.get()),
             "total",
         )
-        machines = int(self.machine_var.get())
         sample = self._jobs[0]
+        single_operation = machines == 1 and all(len(job.machine_times) <= 1 for job in self._jobs)
+        if single_operation:
+            self.time_mode_label.grid_remove()
+            self.time_mode_menu.grid_remove()
+        else:
+            self.time_mode_label.grid()
+            self.time_mode_menu.grid()
         try:
             times = prepare_esm_flow_jobs([sample], n_machines=machines, time_mode=mode)[
                 0
@@ -376,15 +388,18 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         except ValueError:
             self.example_var.set("Dopasuj sposób liczenia czasu do wybranej liczby maszyn.")
             return
-        if mode == "total":
-            text = f"{sample.job_id}: {_number(sum(times))} min ÷ {machines} = {_number(times[0])} min na każdej maszynie."
+        if single_operation:
+            text = f"{sample.job_id} · M1: {_number(times[0])} min obróbki."
+        elif mode == "total":
+            sign = "=" if times[0] == round(times[0], 2) else "≈"
+            text = f"{sample.job_id}: {_number(sum(times))} min ÷ {machines} {sign} {_number(times[0])} min obróbki na maszynę."
         elif mode == "per_machine":
             text = f"{sample.job_id}: {_number(times[0])} min na każdej z {machines} maszyn. Łącznie {_number(sum(times))} min obróbki."
         else:
             text = f"{sample.job_id}: " + " → ".join(
                 f"M{i + 1}: {_number(t)} min" for i, t in enumerate(times)
             )
-        self.example_var.set(text + " Bez czasu oczekiwania i przezbrojeń.")
+        self.example_var.set(text)
 
     def destroy(self) -> None:
         for variable, token in self._traces:

@@ -136,6 +136,86 @@ def test_art3_w1_tree_matches_the_seven_blocks_in_figure_2():
     assert all(node.chosen for node in limited)
 
 
+@pytest.mark.parametrize(
+    ("pattern", "blocks", "optimum"),
+    [
+        ("ART3_Przyklad_1_W2*", 7, 60),
+        ("ART3_Przyklad_1_W3*", 8, 50),
+        ("ART3_Przyklad_1_W4*", 4, 30),
+        ("ART3_Przyklad_1_W5*", 7, 110),
+        ("DYLEWSKI_Przyklad_3_W1*", 19, 154),
+        ("DYLEWSKI_Przyklad_3_W2*", 23, 183),
+        ("DYLEWSKI_Przyklad_3_W3*", 32, 219),
+        ("DYLEWSKI_Przyklad_3_W4*", 44, 248),
+    ],
+)
+def test_published_block_counts(pattern, blocks, optimum):
+    (source,) = DIRECTORY.rglob(pattern + ".csv")
+    machines = 1 if pattern.startswith("ART3") else 2
+    jobs = load_esm_jobs(source)
+    result = evaluate_esm_methods(jobs, ["MOPT"], n_machines=machines, objective="cost")[0]
+    nodes = build_mopt_solution_tree(
+        list(result["flowshop_solution"].source_jobs),
+        n_machines=machines,
+        solution=result["flowshop_solution"],
+        max_nodes=45,
+    )
+    assert len(nodes) == blocks
+    assert result["total_tardiness_cost"] == optimum
+    assert not any(
+        {n.edge_label for n in nodes if n.parent_id == parent.node_id} & set(parent.cut_orders)
+        for parent in nodes
+    )
+
+
+@pytest.mark.parametrize(
+    ("example", "blocks", "sto"), [(1, 5, 9), (2, 3, 6), (3, 7, 1), (4, 11, 0)]
+)
+def test_mper_two_machine_tree_uses_the_table_data(example, blocks, sto):
+    jobs = load_esm_jobs(Path(f"data/esm/article/esm_paper_{example:02}.csv"))
+    nodes = build_mopt_solution_tree(jobs, n_machines=2)
+    assert len(nodes) == blocks
+    assert nodes[0].details.endswith(f"STO [min]={sto}")
+    if example == 3:
+        assert "Sbrk=0+0=0" in nodes[2].article_lines[1]
+        assert "Sop=0+1+0=1" in nodes[2].article_lines[2]
+    if example == 4:
+        assert "p(4)=50+6−50=6" in nodes[0].article_lines[1]
+
+
+def test_mper_figure_11_can_be_reproduced_with_its_own_deadline():
+    jobs = load_esm_jobs("data/esm/article/mper_2017_rys_11.csv")
+    nodes = build_mopt_solution_tree(jobs, n_machines=2)
+    assert len(nodes) == 9
+    assert "p(4)=50+6−40=16" in nodes[0].article_lines[1]
+    assert [n.node_id for n in nodes if n.leaf] == ["B4", "B7", "B9"]
+    assert nodes[-1].article_lines[-1] == "(Z2, Z1, Z4, Z3), Sop=0+0+0+0=0"
+
+
+def test_art3_example_2_w2_verifies_the_published_schedule_and_its_correction():
+    (source,) = DIRECTORY.rglob("*300_zamiast_330.csv")
+    jobs = prepare_esm_flow_jobs(load_esm_jobs(source), n_machines=1)
+    alternatives = {
+        tuple(jobs[i].job_id for i in order): independent(jobs, order, 1)[0]
+        for order in permutations(range(len(jobs)))
+    }
+    winner = ("Z1", "Z3", "Z5", "Z4", "Z2")
+    assert len(alternatives) == 120
+    assert {
+        order for order, cost in alternatives.items() if cost == min(alternatives.values())
+    } == {winner}
+    assert alternatives[winner] == 300
+    assert alternatives[("Z1", "Z3", "Z5", "Z2", "Z4")] == 330
+
+    nodes = build_mopt_solution_tree(jobs, n_machines=1, objective="cost")
+    assert len(nodes) == 13
+    assert [n.edge_label for n in nodes if n.chosen and n.parent_id] == ["Z2", "Z4", "Z5", "Z3"]
+    assert [(n.node_id, n.article_lines[-1]) for n in nodes if n.leaf] == [
+        ("B5", "(Z3, Z4, Z5, Z1, Z2), SKop=350+0=350"),
+        ("B8", "(Z1, Z3, Z5, Z4, Z2), SKopm=300+0=300"),
+    ]
+
+
 @pytest.mark.parametrize("stages", [1, 3, 8])
 def test_runtime_machine_count_never_redistributes_rate_or_grace(stages):
     jobs = load_esm_jobs(DIRECTORY / "ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W5_koszt_110.csv")

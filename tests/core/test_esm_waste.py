@@ -138,7 +138,7 @@ def test_waste_ranking_tree_and_scalar_input_share_the_same_criterion():
     assert mt["sheet_waste_pct"] == 120 and mt["optimality_status"] == "OUTSIDE_STO_LIMIT"
     tree = build_mopt_solution_tree(jobs, objective="waste")
     assert "Odpad [% arkusza]=20" in tree[0].details
-    assert any("Odpad [% arkusza] prefiksu=" in n.details for n in tree if n.depth)
+    assert any("Arkusze=2, odpad=20%" in n.details for n in tree if n.chosen and n.leaf)
     assert objective_value(eco) == 20
     with pytest.raises(ValueError):
         build_mopt_solution_tree(

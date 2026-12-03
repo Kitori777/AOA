@@ -168,6 +168,7 @@ def evaluate_sheet_methods(
             solved.pruned += 1
             return
         if mask == 0:
+            solved.leaves += 1
             result = evaluate(path)
             if result["within_sto_limit"]:
                 eligible_count += 1

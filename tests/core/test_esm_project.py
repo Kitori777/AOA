@@ -81,7 +81,8 @@ def test_esm_rejects_algorithms_outside_engineering_mode() -> None:
 def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     scenarios = list_esm_scenarios("data/esm")
 
-    assert len(scenarios) == 33
+    assert len(scenarios) == 34
+    assert any(s.path.name == "mper_2017_rys_11.csv" and s.machine_count == 2 for s in scenarios)
     assert all(
         s.path.name == "esm_jobs.csv"
         or "article" in s.path.parts
@@ -91,7 +92,7 @@ def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     )
     assert len([s for s in scenarios if s.label.startswith("ART3 |")]) == 7
     assert len([s for s in scenarios if s.label.startswith("DYLEWSKI |")]) == 9
-    assert len([s for s in scenarios if s.label.startswith("MPER 2017 |")]) == 4
+    assert len([s for s in scenarios if s.label.startswith("MPER 2017 |")]) == 5
     assert scenarios[1].path.name == "ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv"
     assert "300 zamiast 330" in scenarios[1].label
     assert scenarios[0].path.name == "esm_jobs.csv"
@@ -214,6 +215,7 @@ def test_engineering_figures_render_with_expected_titles() -> None:
     gantt = build_esm_gantt_figure(result, "MOpt")
 
     assert tree.axes[0].get_title().startswith("Drzewo rozwiazania MOpt")
-    assert any("Odcięto" in text.get_text() for text in tree.axes[0].texts)
+    assert sum((line.get_gid() or "").startswith("cut-order-") for line in tree.axes[0].lines) == 8
+    assert tree.axes[0].get_facecolor() == (1, 1, 1, 1)
     assert gantt.axes[0].get_title() == "Gantt - MOpt"
     assert gantt.axes[0].get_xlabel() == "Czas [min]"

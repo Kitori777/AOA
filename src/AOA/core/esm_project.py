@@ -26,7 +26,9 @@ from AOA.core.flowshop import (
     solve_flowshop,
     validate_flowshop,
 )
+from AOA.core.most import MOST_REQUIREMENTS, solve_most
 from AOA.core.optimization.models import Job
+from AOA.core.sheet_waste import attach_sheet_usage
 
 COST_COLUMNS = ("koszt_opoznienia_na_min", "dopuszczalne_opoznienie_min")
 
@@ -45,6 +47,7 @@ ESM_METHODS: tuple[str, ...] = (
     "COMPONENT_READY_EDD",
     "ROBUST_MC",
 )
+ESM_NOMINAL_METHODS = (*ESM_METHODS[:4], "MOST", *ESM_METHODS[4:])
 ESM_COLUMNS: tuple[str, ...] = ("zlecenie", "czas_obrobki_min", "termin_min")
 ESM_OPTIONAL_COLUMNS: tuple[str, ...] = (
     "material",
@@ -58,6 +61,7 @@ ESM_OPTIONAL_COLUMNS: tuple[str, ...] = (
 )
 ESM_MAX_JOBS = 10
 ESM_MAX_MACHINES = 8
+ESM_TREE_VIEW_LIMIT = 45
 ESM_DEFAULT_SCENARIO = "esm_jobs.csv"
 ESM_COMPARISON_METHODS = ("MT", "MO", "MZO", "MOPT")
 ESM_TIME_MODES = {
@@ -79,6 +83,7 @@ ESM_SCENARIO_LABELS: dict[str, str] = {
     "04_shared.csv": "Dwie kolejki 4 | wspólny zapas | 4 zlecenia, 2 maszyny",
     "05_tradeoff.csv": "Dwie kolejki 5 | termin, koszt i arkusze | 4 zlecenia, 1 maszyna",
     "mper_2014_sheet_waste.csv": "MPER 2014 | odpad arkuszy | ε=10 min | 2 arkusze, odpad 20%",
+    "mper_2017_rys_11.csv": "MPER 2017 | rys. 11, termin Z4=40 min | 2 maszyny | 9 bloków",
     "esm_jobs.csv": "START: esm_jobs.csv - jeden czas zlecenia",
     **{
         f"esm_paper_0{i}.csv": f"MPER 2017 | przykład {i} | 2 maszyny | minimum STO {sto} min"
@@ -120,6 +125,11 @@ class EsmTreeNode:
     leaf: bool = False
     status: str = "odrzucony"
     score: float = 0.0
+    article_lines: tuple[str, ...] = ()
+    cut_orders: tuple[str, ...] = ()
+    cut_reason: str = ""
+    lower_bound: float | None = None
+    mt_reference: bool = False
 
 
 @dataclass(frozen=True)
@@ -309,7 +319,7 @@ def evaluate_esm_methods(
 ) -> list[dict]:
     if not jobs:
         raise ValueError("Brak zlecen do obliczen.")
-    unknown = [method for method in selected_methods if method not in ESM_METHODS]
+    unknown = [method for method in selected_methods if method not in ESM_NOMINAL_METHODS]
     if unknown:
         raise ValueError("Tryb pracy inzynierskiej nie udostepnia metod: " + ", ".join(unknown))
     if not 1 <= n_machines <= ESM_MAX_MACHINES:
@@ -476,6 +486,8 @@ def evaluate_flowshop_methods(
     if unsupported := [m for m in selected_methods if m not in FLOW_METHODS]:
         raise ValueError("Nieznane metody przeplywu: " + ", ".join(unsupported))
     if objective == "waste":
+        if "MOST" in selected_methods:
+            raise ValueError(MOST_REQUIREMENTS)
         from AOA.core.sheet_epsilon import evaluate_sheet_methods
 
         return evaluate_sheet_methods(
@@ -487,11 +499,12 @@ def evaluate_flowshop_methods(
             max_states=max_states,
         )
     results = []
-    solved = None
+    searches: list[FlowShopResult] = []
     for method in dict.fromkeys(selected_methods):
         started = perf_counter()
-        if method == "MOPT":
-            solved = solve_flowshop(
+        if method in {"MOPT", "MOST"}:
+            solve = solve_most if method == "MOST" else solve_flowshop
+            solved = solve(
                 jobs,
                 n_machines=n_machines,
                 time_limit_s=time_limit_s,
@@ -500,6 +513,7 @@ def evaluate_flowshop_methods(
             )
             evaluation = dict(solved.evaluation)
             evaluation["flowshop_solution"] = solved
+            searches.append(solved)
         elif method == "ROBUST_MC":
             evaluation = evaluate_robust_flowshop(jobs, n_machines=n_machines, objective=objective)
         else:
@@ -514,14 +528,15 @@ def evaluate_flowshop_methods(
             evaluation = evaluate_flowshop(order, n_machines=n_machines, objective=objective)
         results.append({**evaluation, "method": method, "elapsed_s": perf_counter() - started})
     results.sort(key=lambda r: (*flowshop_key(r), r["method"]))
-    reference = solved.evaluation if solved else results[0]
+    confirmed = [s.evaluation for s in searches if s.confirmed]
+    reference = min(confirmed, key=flowshop_key) if confirmed else results[0]
     for result in results:
         equal = flowshop_key(result) == flowshop_key(reference)
         result["optimality_status"] = (
             "OPTIMAL_CONFIRMED"
-            if solved and solved.confirmed and equal
+            if confirmed and equal
             else "GAP_TO_OPTIMUM"
-            if solved and solved.confirmed
+            if confirmed
             else "BEST_KNOWN"
             if equal
             else "CANDIDATE"
@@ -615,6 +630,7 @@ def build_mopt_solution_tree(
     n_machines: int = 1,
     solution: FlowShopResult | None = None,
     objective: str | None = None,
+    show_mt: bool = False,
 ) -> list[EsmTreeNode]:
     """Build the article's backward tree where its scheduling assumptions apply."""
 
@@ -648,8 +664,12 @@ def build_mopt_solution_tree(
     ):
         raise ValueError("Drzewo i wynik musza dotyczyc tych samych danych i liczby maszyn.")
     if (
-        n_machines == 1
-        and criterion in {"cost", "sto"}
+        n_machines <= 2
+        and (
+            criterion in {"cost", "sto"}
+            or n_machines == 1
+            and solved.evaluation.get("waste_model") == "sheets"
+        )
         and solved.confirmed
         and not solved.evaluation["unscheduled_count"]
         and all(
@@ -659,33 +679,224 @@ def build_mopt_solution_tree(
             for j in jobs
         )
     ):
-        return _single_machine_mopt_tree(jobs, solved, max_nodes=max_nodes)
-    return _flowshop_tree(jobs, solved, max_nodes=max_nodes)
+        nodes = _article_mopt_tree(jobs, solved, n_machines=n_machines, max_nodes=max_nodes)
+        if show_mt:
+            order = iter(reversed(_mt_order(jobs, n_machines)))
+            parent_id = nodes[0].node_id
+            for job_id in order:
+                child = next(
+                    (
+                        i
+                        for i, n in enumerate(nodes)
+                        if n.parent_id == parent_id and n.edge_label == job_id
+                    ),
+                    None,
+                )
+                if child is None:
+                    break
+                nodes[child] = replace(nodes[child], mt_reference=True)
+                parent_id = nodes[child].node_id
+        return nodes
+    return _flowshop_tree(jobs, solved, max_nodes=max_nodes, show_mt=show_mt)
 
 
-def _single_machine_mopt_tree(
-    jobs: list[Job], solved: FlowShopResult, *, max_nodes: int
+def build_most_solution_tree(
+    solution: FlowShopResult,
+    *,
+    max_nodes: int = ESM_TREE_VIEW_LIMIT,
+    show_mt: bool = True,
+    best_path_only: bool = False,
+    initial_path_only: bool = False,
 ) -> list[EsmTreeNode]:
-    """Generate blocks in the two-stage ART3 search order (section 3, figures 2–6)."""
+    """Render the backward blocks and cuts recorded by the MOST search."""
+    if solution.evaluation.get("method") != "MOST":
+        raise ValueError("Drzewo MOST wymaga wyniku metody MOST.")
+    jobs = solution.source_jobs
+    by_id = {job.job_id: i for i, job in enumerate(jobs)}
+    order = solution.evaluation["initial_order" if initial_path_only else "scheduled_order"]
+    trace = solution.initial_trace if initial_path_only else solution.trace
+    path_only = best_path_only or initial_path_only
+    best = tuple(by_id[job_id] for job_id in reversed(order[1:]))
+    preferred = {best[:i] for i in range(len(best) + 1)}
+    if len(preferred) > max_nodes:
+        raise ValueError("Limit bloków musi pomieścić najlepszą ścieżkę MOST.")
+    stages = solution.evaluation["machine_count"]
+    objective = solution.evaluation["objective"]
+    mt = tuple(by_id[job.job_id] for job in reversed(flowshop_order(jobs, "MT", stages)))
+    paths = []
+    included = set()
+    extra = max_nodes - len(preferred)
+    for path in trace:
+        if path not in preferred:
+            if path_only or not extra or path[:-1] not in included:
+                continue
+            extra -= 1
+        paths.append(path)
+        included.add(path)
+    ids = {path: f"B{i}" for i, path in enumerate(paths, 1)}
+    metric = "Koszt" if objective == "cost" else "STO"
+    symbol = "Sbr" if stages > 1 else "Kop" if objective == "cost" else "Sop"
+    duration_symbol = "S1" if stages > 1 else "S"
+    nodes = []
+    for path in paths:
+        state = trace[path]
+        total, accumulated = state["remaining_time"], state["accumulated"]
+        rows = state["candidates"]
+        charges = {row.index: row.charge for row in rows}
+        first = f"{duration_symbol}={total:g}, {symbol}={accumulated:g}"
+        if path:
+            parent = trace[path[:-1]]
+            index = path[-1]
+            old_score = parent["accumulated"]
+            duration = jobs[index].machine_times[0]
+            first = (
+                f"{duration_symbol}={parent['remaining_time']:g}-{duration:g}={total:g}, "
+                f"{symbol}={old_score:g}+{accumulated - old_score:g}={accumulated:g}"
+            )
+        displayed_rows = rows
+        if best_path_only and len(path) < len(best):
+            displayed_rows = [row for row in rows if row.index == best[len(path)]]
+        comparisons = ", ".join(
+            f"p({jobs[row.index].job_id})={row.tardiness:g}, r={row.reserve:g}, q={row.priority:g}"
+            + (" (priorytet 0)" if row.tardiness == 0 else "")
+            for row in sorted(displayed_rows, key=lambda row: jobs[row.index].job_id)
+        )
+        notes = []
+        cuts = {} if path_only else state["cuts"]
+        if cuts:
+            groups = []
+            for i, (bound, limit) in cuts.items():
+                immediate = accumulated + charges[i]
+                expression = (
+                    f"{accumulated:g}+{charges[i]:g}="
+                    if stages == 1 and bound == immediate
+                    else "LB="
+                )
+                relation = "=" if round(bound, 9) == round(limit, 9) else ">"
+                groups.append(f"{jobs[i].job_id}: {expression}{bound:g}{relation}{limit:g}")
+            notes.extend(
+                "Odcięcia: " + ", ".join(groups[i : i + 3]) for i in range(0, len(groups), 3)
+            )
+        leaf = len(rows) == 1
+        score = accumulated
+        if leaf:
+            sequence = [jobs[i] for i in (rows[0].index, *reversed(path))]
+            score = objective_value(
+                evaluate_flowshop(sequence, n_machines=stages, objective=objective)
+            )
+            schedule = ", ".join(job.job_id for job in sequence)
+            unit = "j.p." if objective == "cost" else "min"
+            notes.insert(0, f"({schedule}), {metric}={score:g} {unit}")
+        if not path_only and not path and len(paths) < solution.visited:
+            notes.append(f"Widok obejmuje {len(paths)} z {solution.visited} odwiedzonych bloków.")
+        node_id = ids[path]
+        edge = jobs[path[-1]].job_id if path else ""
+        lines = (first, comparisons, *notes)
+        nodes.append(
+            EsmTreeNode(
+                node_id=node_id,
+                parent_id=ids[path[:-1]] if path else "",
+                edge_label=edge,
+                label=f"{node_id} | {edge or 'MOST'}",
+                details="\n".join(lines),
+                depth=len(path),
+                chosen=path in preferred,
+                leaf=leaf,
+                status="best" if path in preferred else "pokonany",
+                score=score,
+                article_lines=lines,
+                cut_orders=tuple(jobs[i].job_id for i in cuts),
+                lower_bound=state["bound"],
+                mt_reference=show_mt and bool(path) and path == mt[: len(path)],
+            )
+        )
+    return nodes
+
+
+def esm_tree_counts(result: dict) -> dict[str, int | str]:
+    """Count blocks B and branch labels Z in the same scope as the rendered tree."""
+    solution = result.get("flowshop_solution")
+    if solution is None or result["method"] not in {"MOST", "MOPT"}:
+        return {}
+    if result["method"] == "MOST":
+        nodes = build_most_solution_tree(solution)
+    else:
+        nodes = build_mopt_solution_tree(
+            list(solution.source_jobs),
+            n_machines=result["machine_count"],
+            solution=solution,
+            max_nodes=ESM_TREE_VIEW_LIMIT,
+            show_mt=True,
+        )
+    visible = [node for node in nodes if node.status != "odrzucony" or node.mt_reference]
+    cuts = sum(len(node.cut_orders) + bool(node.cut_reason) for node in nodes)
+    visible_cut_blocks = sum(bool(node.cut_reason) for node in visible)
+    counts = {
+        "liscie": len(visible),
+        "bloki_najlepszej_sciezki": sum(node.chosen for node in visible),
+        "etykiety_galezi": len(visible) - 1 + cuts - visible_cut_blocks,
+        "pelne_plany": sum(node.leaf and not node.cut_reason for node in visible),
+        "odciete_galezie": cuts,
+        "zakres_drzewa": f"Widok drzewa (do {ESM_TREE_VIEW_LIMIT} bloków)",
+    }
+    if nodes[0].article_lines and result["objective"] in {"cost", "sto"}:
+        target = round(objective_value(result), 9)
+        first = next(
+            (node.node_id for node in visible if node.leaf and round(node.score, 9) == target),
+            "",
+        )
+        counts["pierwszy_blok_z_wynikiem"] = first
+    return counts
+
+
+def _mt_order(jobs: list[Job], n_machines: int) -> list[str]:
+    admitted = [job for job in jobs if job.stock_status != "UNSCHEDULABLE"]
+    return [job.job_id for job in flowshop_order(admitted, "MT", n_machines)]
+
+
+def _article_mopt_tree(
+    jobs: list[Job], solved: FlowShopResult, *, n_machines: int, max_nodes: int
+) -> list[EsmTreeNode]:
+    """Branch from the end using ART3 or the two-machine lack-of-slack bound."""
     cost = solved.evaluation["objective"] == "cost"
+    sheets = solved.evaluation.get("waste_model") == "sheets"
+    two_stages = n_machines == 2
+    total_symbol = "SKop" if cost else "Sop"
+    bound_symbol = "Sbr" if two_stages else "Kop" if cost else "Sop"
     metric = "Koszt [j.p.]" if cost else "STO [min]"
     penalties = {j.job_id: job_penalty(j) for j in jobs}
     by_id = {j.job_id: j for j in jobs}
     optimum = objective_value(solved.evaluation)
+    no_waiting = two_stages and min(j.machine_times[0] for j in jobs) >= max(
+        j.machine_times[1] for j in jobs
+    )
+
+    def candidate(job_id: str, completion: float) -> tuple[float, str]:
+        job = by_id[job_id]
+        second = job.machine_times[1] if two_stages else 0
+        deadline = job.deadline + (penalties[job_id].grace_min if cost else 0)
+        rate = penalties[job_id].rate_per_min if cost else 1
+        slack = completion + second - deadline
+        amount = slack * rate
+        index = job_id[1:] if job_id.startswith(("Z", "z")) and job_id[1:].isdigit() else job_id
+        expression = f"{completion:g}" + (f"+{second:g}" if two_stages else "") + f"−{deadline:g}"
+        if rate != 1:
+            expression = f"({expression})·{rate:g}"
+        if two_stages or sheets:
+            return amount, f"p({index})={expression}={amount:g}"
+        if slack < 0:
+            expression = f"max{{{expression}, 0}}"
+        return max(0.0, amount), f"p({index})={expression}"
 
     def candidates(remaining: tuple[str, ...], completion: float) -> list[tuple[float, str]]:
-        return sorted(
-            (
-                penalties[j].charge(completion, by_id[j].deadline)
-                if cost
-                else max(0.0, completion - by_id[j].deadline),
-                j,
-            )
-            for j in remaining
-        )
+        return sorted((candidate(j, completion)[0], j) for j in remaining)
 
     def terminal(rows: list[tuple[float, str]]) -> bool:
-        return len(rows) == 1 or rows[-1][0] == 0
+        # With no contention on M2, nonpositive reserves make all orders
+        # of the remaining prefix equivalent for the objective.
+        return len(rows) == 1 or (
+            not sheets and (not two_stages or no_waiting) and rows[-1][0] <= 0
+        )
 
     def duration(remaining: tuple[str, ...]) -> float:
         return sum(by_id[j].machine_times[0] for j in remaining)
@@ -705,8 +916,11 @@ def _single_machine_mopt_tree(
         raise ValueError("Limit wezlow musi pomiescic pelna najlepsza sciezke.")
 
     nodes: list[EsmTreeNode] = []
+    indices: dict[tuple[str, ...], int] = {}
     incumbent = float("inf")
     truncated = False
+    epsilon_pass = False
+    limit = solved.evaluation.get("sto_limit_min", float("inf"))
 
     def visit(
         path: tuple[str, ...],
@@ -714,58 +928,110 @@ def _single_machine_mopt_tree(
         kop: float,
         parent_id: str,
         calculation: str,
+        article_calculation: str,
     ) -> None:
         nonlocal incumbent, truncated
-        chosen = path in preferred
-        if chosen:
-            preferred.remove(path)
-        node_id = f"B{len(nodes) + 1}"
-        index = len(nodes)
+        previous = path in indices
+        index = indices.get(path, len(nodes))
+        chosen = nodes[index].chosen if previous else path in preferred
+        preferred.discard(path)
+        node_id = f"B{index + 1}"
         edge = path[-1] if path else ""
         completion = duration(remaining)
         rows = candidates(remaining, completion)
         leaf = terminal(rows)
         details = [
             calculation,
-            "p: " + ", ".join(f"{j}={charge:g}" for charge, j in sorted(rows, key=lambda r: r[1])),
+            "p: "
+            + ", ".join(
+                f"{j}={max(0, charge):g}" for charge, j in sorted(rows, key=lambda r: r[1])
+            ),
+        ]
+        article_lines = [
+            article_calculation,
+            ", ".join(candidate(j, completion)[1] for j in sorted(remaining)),
         ]
         if leaf:
-            score = kop + rows[0][0]
+            last_charge = max(0, rows[0][0])
+            score = kop + last_charge
             prefix = sorted(remaining)
             prefix_label = f"[{', '.join(prefix)}]" if len(prefix) > 1 else prefix[0]
             order = " -> ".join((prefix_label, *reversed(path)))
-            best = round(score, 9) == round(optimum, 9)
+            article_order = ", ".join((prefix_label, *reversed(path)))
+            if two_stages:
+                evaluation = evaluate_flowshop(
+                    [by_id[j] for j in (*prefix, *reversed(path))],
+                    n_machines=2,
+                    objective="cost" if cost else "sto",
+                )
+                score = objective_value(evaluation)
+                key = "tardiness_cost" if cost else "tardiness_positive"
+                terms = [step[key] for step in evaluation["steps"] if step["final_operation"]]
+                article_lines[-1] += f", Sbrk={kop:g}+{last_charge:g}={kop + last_charge:g}"
+                expression = "+".join(f"{term:g}" for term in terms)
+            else:
+                expression = f"{kop:g}+{last_charge:g}"
+            best = not sheets and round(score, 9) == round(optimum, 9)
             result_label = "SKopm" if best else "SKop"
-            details.append(f"{order} | {result_label}={kop:g}+{rows[0][0]:g}={score:g}")
+            details.append(f"{order} | {result_label}={expression}={score:g}")
+            result_symbol = total_symbol + ("m" if best and not two_stages else "")
+            article_lines.append(f"({article_order}), {result_symbol}={expression}={score:g}")
+            if two_stages:
+                details.extend(article_lines[-2:])
+            if sheets:
+                usage: dict = {"scheduled_order": (*prefix, *reversed(path)), "steps": []}
+                attach_sheet_usage(usage, jobs)
+                sheet_details = (
+                    f"Arkusze={usage['sheets_used']}, odpad={usage['sheet_waste_pct']:g}%"
+                )
+                if score > limit + 1e-9:
+                    sheet_details += " (poza limitem STO)"
+                article_lines.append(sheet_details)
+                details.extend(article_lines[-2:])
             incumbent = min(incumbent, score)
-        nodes.append(
-            EsmTreeNode(
-                node_id=node_id,
-                parent_id=parent_id,
-                edge_label=edge,
-                label=f"{node_id} | {edge or 'Start'}",
-                details="",
-                depth=len(path),
-                chosen=chosen,
-                leaf=leaf,
-                status="best" if chosen else "pokonany",
-                score=kop,
+        if not previous:
+            indices[path] = index
+            nodes.append(
+                EsmTreeNode(
+                    node_id=node_id,
+                    parent_id=parent_id,
+                    edge_label=edge,
+                    label=f"{node_id} | {edge or 'Start'}",
+                    details="",
+                    depth=len(path),
+                    chosen=chosen,
+                    leaf=leaf,
+                    status="best" if chosen else "pokonany",
+                    score=score if leaf and not sheets else kop,
+                )
             )
-        )
         cuts = []
+        cut_orders = []
         if not leaf:
             # The first descent picks the smallest penalty at each step.
             # Subsequent branches use the best complete cost found so far.
             for charge, job_id in rows:
+                charge = max(0, charge)
                 next_kop = kop + charge
                 child = (*path, job_id)
-                if round(next_kop, 9) > round(incumbent, 9) and child not in preferred:
-                    cuts.append(f"{job_id} ({next_kop:g} > {incumbent:g})")
+                threshold = limit if epsilon_pass else incumbent
+                if (
+                    round(next_kop, 9) > round(threshold, 9)
+                    and child not in indices
+                    and (sheets or child not in preferred)
+                ):
+                    cuts.append(f"{job_id} ({next_kop:g} > {threshold:g})")
+                    cut_orders.append(job_id)
                     continue
-                if child not in preferred and len(nodes) + len(preferred) >= max_nodes:
+                if (
+                    child not in preferred
+                    and child not in indices
+                    and len(nodes) + len(preferred) >= max_nodes
+                ):
                     truncated = True
                     continue
                 rest = tuple(j for j in remaining if j != job_id)
+                delta = f"{completion:g}−{by_id[job_id].machine_times[0]:g}={duration(rest):g}"
                 visit(
                     child,
                     rest,
@@ -773,22 +1039,45 @@ def _single_machine_mopt_tree(
                     node_id,
                     f"S'={completion:g}-{by_id[job_id].machine_times[0]:g}={duration(rest):g}"
                     f" | Kop={kop:g}+{charge:g}={next_kop:g}",
+                    f"{'S₁' if cost and two_stages else 'Sₒ'}′={delta}, "
+                    f"{bound_symbol}={kop:g}+{charge:g}={next_kop:g}",
                 )
         if cuts:
             details.append("Odcięto: " + ", ".join(cuts))
-        nodes[index] = replace(nodes[index], details="\n".join(details))
+        nodes[index] = replace(
+            nodes[index],
+            details="\n".join(details),
+            article_lines=tuple(article_lines),
+            cut_orders=tuple(sorted(cut_orders)),
+        )
 
-    visit((), tuple(by_id), 0.0, "", f"S0={duration(tuple(by_id)):g} | Kop=0")
+    total = duration(tuple(by_id))
+    root = f"{'S₁' if cost and two_stages else 'Sₒ'}={total:g}"
+    visit((), tuple(by_id), 0.0, "", f"S0={total:g} | Kop=0", root)
     summary = f"{metric}={optimum:g}"
     if cost:
         summary += f" | STO={solved.evaluation['sto']:g} min"
+    if sheets:
+        minimum = solved.evaluation["minimum_sto_min"]
+        epsilon = solved.evaluation["epsilon_min"]
+        root += f", STOmin={minimum:g}, ε={epsilon:g}, limit STO={limit:g}"
+        if epsilon > 0:
+            # Keep blocks from the first search and number the newly admitted
+            # branches after them, as in stage III of MPER 2014.
+            epsilon_pass = True
+            visit((), tuple(by_id), 0.0, "", f"S0={total:g} | Sop=0", root)
+        else:
+            nodes[0] = replace(nodes[0], article_lines=(root, *nodes[0].article_lines[1:]))
+        summary = f"Odpad [% arkusza]={optimum:g} | STOmin={minimum:g}; ε={epsilon:g} min; limit={limit:g}"
     if truncated:
         summary += f" | Widok ograniczony do {max_nodes} bloków."
     nodes[0] = replace(nodes[0], details=f"{nodes[0].details}\n{summary}")
     return nodes
 
 
-def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -> list[EsmTreeNode]:
+def _flowshop_tree(
+    jobs: list[Job], solved: FlowShopResult, *, max_nodes: int, show_mt: bool = False
+) -> list[EsmTreeNode]:
     metric = {"sto": "STO [min]", "cost": "Koszt [j.p.]", "waste": "Odpad [kg]"}[
         solved.evaluation.get("objective", "sto")
     ]
@@ -798,8 +1087,35 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
     scheduled_count = len(solved.evaluation["scheduled_order"])
     if max_nodes < scheduled_count + 1:
         raise ValueError("Limit wezlow musi pomiescic pelna najlepsza sciezke.")
-    trace = solved.trace
+    trace = dict(solved.trace)
     selected = {path for path, state in trace.items() if state["status"] == "best"}
+    mt_paths: set[tuple[int, ...]] = set()
+    if show_mt:
+        stages = solved.evaluation["machine_count"]
+        objective = solved.evaluation.get("objective", "sto")
+        by_id = {job.job_id: i for i, job in enumerate(jobs)}
+        mt = tuple(by_id[job_id] for job_id in _mt_order(jobs, stages))
+        mt_paths = {mt[:size] for size in range(1, len(mt) + 1)}
+        if len(selected | mt_paths) <= max_nodes:
+            for path in mt_paths - trace.keys():
+                prefix = [jobs[i] for i in path]
+                result = evaluate_flowshop(prefix, n_machines=stages, objective=objective)
+                if sheets:
+                    attach_sheet_usage(result, prefix)
+                trace[path] = {
+                    "status": "mt",
+                    "available": tuple(
+                        step["completion_time"] for step in result["steps"][-stages:]
+                    ),
+                    "sto": result["sto"],
+                    "objective_value": result["sheet_waste_pct"]
+                    if sheets
+                    else objective_value(result),
+                    "bound": None,
+                    "sheets": result.get("sheets_used", 0),
+                    "reserve": result["steps"][-1].get("sheet_reserve_pct", 0),
+                }
+            selected.update(mt_paths)
     # Select real alternative branches with their ancestors. Sampling is only
     # presentation; no omitted branch is reclassified as mathematically pruned.
     priorities = {"improved": 0, "visited": 1, "pruned": 2, "dominated": 3}
@@ -840,7 +1156,7 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
                 f"{metric}={objective_value(solved.evaluation):g}; LB={solved.lower_bound:g}\n"
                 f"STO={solved.evaluation['sto']:g} min\n"
                 f"Stany={solved.visited}; odciete={solved.pruned}\n"
-                f"Widok {len(ordered)} wezlow; zapis sladu {len(trace)}"
+                f"Widok {len(ordered)} wezlow; zapis sladu {len(solved.trace)}"
             )
             if sheets:
                 details += (
@@ -854,12 +1170,15 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
                 "visited": "sprawdzono",
                 "improved": "poprawiono wynik",
                 "best": "najlepsza sciezka",
+                "mt": "plan porównawczy MT",
             }[state["status"]]
             if sheets and state["status"] == "pruned":
                 reason = "odciecie: " + state.get("cut_reason", "dolna granica odpadu")
             if state.get("origin") == "incumbent":
                 reason += " (rozwiazanie poczatkowe)"
-            details = f"{metric} prefiksu={state.get('objective_value', state['sto']):g}; LB={state['bound']:g}\n{availability}\n{reason}"
+            bound = state["bound"]
+            bound_text = f"; LB={bound:g}" if bound is not None else ""
+            details = f"{metric} prefiksu={state.get('objective_value', state['sto']):g}{bound_text}\n{availability}\n{reason}"
             if sheets:
                 details += f"\nSTO={state['sto']:g}; arkusze={state.get('sheets', 0)}; rezerwa={state.get('reserve', 0):g}%"
             if len(path) == scheduled_count:
@@ -876,6 +1195,9 @@ def _flowshop_tree(jobs: list[Job], solved: FlowShopResult, *, max_nodes: int) -
                 leaf=len(path) == scheduled_count or status == "odrzucony",
                 status=status,
                 score=state.get("objective_value", state["sto"]),
+                cut_reason=reason if path and status == "odrzucony" else "",
+                lower_bound=state["bound"],
+                mt_reference=path in mt_paths,
             )
         )
     return nodes

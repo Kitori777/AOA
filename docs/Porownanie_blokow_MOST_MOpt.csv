@@ -1,0 +1,77 @@
+﻿plik;maszyny;kryterium;zlecenia;mopt_cel;most_cel;weryfikacja;mopt_bloki_b_widok;most_bloki_b_widok;mopt_bloki_b_sciezka;most_bloki_b_sciezka;mopt_pierwszy_blok_z_wynikiem;most_pierwszy_blok_z_wynikiem;mopt_stany_do_wyniku;most_stany_do_wyniku;mopt_status;most_status;most_bloki_pierwszej_sciezki;most_cel_pierwszej_sciezki;most_kolejnosc_pierwszej_sciezki
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W1_koszt_80.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W1_koszt_80.csv;1;cost;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W2_koszt_60.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W2_koszt_60.csv;1;cost;4;60.0;60.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;60.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W3_koszt_50.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W3_koszt_50.csv;1;cost;4;50.0;50.0;pełny przegląd;8;5;3;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;50.0;Z1 -> Z2 -> Z4 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W4_koszt_30.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W4_koszt_30.csv;1;cost;4;30.0;30.0;pełny przegląd;4;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;30.0;Z2 -> Z4 -> Z3 -> Z1
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W5_koszt_110.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_1/ART3_Przyklad_1_W5_koszt_110.csv;1;cost;4;110.0;110.0;pełny przegląd;7;5;4;4;B7;B4;0;4;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;600.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/costs/ART3_1_maszyna/Przyklad_2/ART3_Przyklad_2_W1_koszt_160.csv;1;sto;5;160.0;160.0;pełny przegląd;11;8;5;5;B5;B5;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;170.0;Z1 -> Z3 -> Z2 -> Z4 -> Z5
+data/esm/article/costs/ART3_1_maszyna/Przyklad_2/ART3_Przyklad_2_W1_koszt_160.csv;1;cost;5;160.0;160.0;pełny przegląd;11;8;5;5;B5;B5;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;170.0;Z1 -> Z3 -> Z2 -> Z4 -> Z5
+data/esm/article/costs/ART3_1_maszyna/Przyklad_2/ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv;1;sto;5;160.0;160.0;pełny przegląd;11;8;5;5;B5;B5;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;170.0;Z1 -> Z3 -> Z2 -> Z4 -> Z5
+data/esm/article/costs/ART3_1_maszyna/Przyklad_2/ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv;1;cost;5;300.0;300.0;pełny przegląd;13;21;5;5;B8;B19;0;19;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;470.0;Z1 -> Z3 -> Z2 -> Z4 -> Z5
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W1_koszt_9.csv;2;sto;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W1_koszt_9.csv;2;cost;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W2_koszt_9.csv;2;sto;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W2_koszt_9.csv;2;cost;3;9.0;9.0;pełny przegląd;3;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W3_koszt_16.csv;2;sto;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_1/DYLEWSKI_Przyklad_1_W3_koszt_16.csv;2;cost;3;16.0;16.0;pełny przegląd;4;5;3;3;B3;B5;0;5;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;18.0;Z1 -> Z2 -> Z3
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_2/DYLEWSKI_Przyklad_2_W1_koszt_11.csv;2;sto;3;11.0;11.0;pełny przegląd;6;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;11.0;Z3 -> Z2 -> Z1
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_2/DYLEWSKI_Przyklad_2_W1_koszt_11.csv;2;cost;3;11.0;11.0;pełny przegląd;6;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;11.0;Z3 -> Z2 -> Z1
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_2/DYLEWSKI_Przyklad_2_W2_koszt_16.csv;2;sto;3;11.0;11.0;pełny przegląd;6;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;11.0;Z3 -> Z2 -> Z1
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_2/DYLEWSKI_Przyklad_2_W2_koszt_16.csv;2;cost;3;16.0;16.0;pełny przegląd;5;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;18.0;Z3 -> Z2 -> Z1
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W1_koszt_154.csv;2;sto;8;154.0;154.0;zgodne potwierdzone optimum;19;10;8;8;B14;B8;0;8;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;195.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W1_koszt_154.csv;2;cost;8;154.0;154.0;zgodne potwierdzone optimum;19;10;8;8;B14;B8;0;8;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;195.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W2_koszt_183.csv;2;sto;8;154.0;154.0;zgodne potwierdzone optimum;19;10;8;8;B14;B8;0;8;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;195.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W2_koszt_183.csv;2;cost;8;183.0;183.0;zgodne potwierdzone optimum;23;22;8;8;B17;B21;0;21;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;271.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W3_koszt_219.csv;2;sto;8;154.0;154.0;zgodne potwierdzone optimum;19;10;8;8;B14;B8;0;8;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;195.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W3_koszt_219.csv;2;cost;8;219.0;219.0;zgodne potwierdzone optimum;32;32;8;8;B31;B30;0;30;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;475.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W4_koszt_248.csv;2;sto;8;154.0;154.0;zgodne potwierdzone optimum;19;10;8;8;B14;B8;0;8;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;195.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/costs/DYLEWSKI_2_maszyny/Przyklad_3/DYLEWSKI_Przyklad_3_W4_koszt_248.csv;2;cost;8;248.0;248.0;zgodne potwierdzone optimum;44;45;8;8;B40;B45;0;51;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;477.0;Z3 -> Z1 -> Z2 -> Z8 -> Z4 -> Z5 -> Z7 -> Z6
+data/esm/article/esm_paper_01.csv;2;sto;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/esm_paper_01.csv;2;cost;3;9.0;9.0;pełny przegląd;5;3;3;3;B5;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;9.0;Z1 -> Z2 -> Z3
+data/esm/article/esm_paper_02.csv;2;sto;3;6.0;6.0;pełny przegląd;3;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;6.0;Z1 -> Z2 -> Z3
+data/esm/article/esm_paper_02.csv;2;cost;3;6.0;6.0;pełny przegląd;3;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;6.0;Z1 -> Z2 -> Z3
+data/esm/article/esm_paper_03.csv;2;sto;3;1.0;1.0;pełny przegląd;7;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;3.0;Z3 -> Z2 -> Z1
+data/esm/article/esm_paper_03.csv;2;cost;3;1.0;1.0;pełny przegląd;7;3;3;3;B3;B3;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;3;3.0;Z3 -> Z2 -> Z1
+data/esm/article/esm_paper_04.csv;2;sto;4;0.0;0.0;pełny przegląd;11;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z2 -> Z1 -> Z4 -> Z3
+data/esm/article/esm_paper_04.csv;2;cost;4;0.0;0.0;pełny przegląd;11;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z2 -> Z1 -> Z4 -> Z3
+data/esm/article/mper_2014_sheet_waste.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/mper_2014_sheet_waste.csv;1;cost;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/article/mper_2017_rys_11.csv;2;sto;4;0.0;0.0;pełny przegląd;9;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z2 -> Z1 -> Z4 -> Z3
+data/esm/article/mper_2017_rys_11.csv;2;cost;4;0.0;0.0;pełny przegląd;9;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z2 -> Z1 -> Z4 -> Z3
+data/esm/esm_jobs.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/esm_jobs.csv;1;cost;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/two_stage/01_complete/01_complete.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/two_stage/01_complete/01_complete.csv;1;cost;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/two_stage/05_tradeoff/05_tradeoff.csv;1;sto;4;80.0;80.0;pełny przegląd;7;5;4;4;B7;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;80.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/two_stage/05_tradeoff/05_tradeoff.csv;1;cost;4;110.0;110.0;pełny przegląd;7;5;4;4;B7;B4;0;4;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;600.0;Z2 -> Z4 -> Z1 -> Z3
+data/esm/what_if/03_bottleneck/whatif_bottleneck.csv;2;sto;4;8.0;8.0;pełny przegląd;41;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;32.0;Z2 -> Z3 -> Z4 -> Z1
+data/esm/what_if/03_bottleneck/whatif_bottleneck.csv;2;cost;4;8.0;8.0;pełny przegląd;41;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;32.0;Z2 -> Z3 -> Z4 -> Z1
+data/esm/what_if/04_leaders/whatif_leaders.csv;1;sto;4;12.0;12.0;pełny przegląd;11;6;4;4;B5;B4;0;4;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;18.0;Z4 -> Z2 -> Z3 -> Z1
+data/esm/what_if/04_leaders/whatif_leaders.csv;1;cost;4;12.0;12.0;pełny przegląd;11;6;4;4;B5;B4;0;4;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;18.0;Z4 -> Z2 -> Z3 -> Z1
+data/esm/what_if/05_outage_transfer/whatif_outage_transfer.csv;2;sto;4;0.0;0.0;pełny przegląd;4;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z1 -> Z2 -> Z3 -> Z4
+data/esm/what_if/05_outage_transfer/whatif_outage_transfer.csv;2;cost;4;0.0;0.0;pełny przegląd;4;4;4;4;B4;B4;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;4;0.0;Z1 -> Z2 -> Z3 -> Z4
+tests/fixtures/esm/esm_flow_06_ties.csv;3;sto;6;0.0;0.0;pełny przegląd;43;6;7;6;;B6;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;6;0.0;Z6 -> Z5 -> Z4 -> Z3 -> Z2 -> Z1
+tests/fixtures/esm/esm_flow_06_ties.csv;3;cost;6;0.0;0.0;pełny przegląd;43;6;7;6;;B6;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;6;0.0;Z6 -> Z5 -> Z4 -> Z3 -> Z2 -> Z1
+tests/fixtures/esm/esm_flow_10_bottleneck.csv;3;sto;10;843.0;843.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;873.0;Z2 -> Z5 -> Z4 -> Z9 -> Z3 -> Z6 -> Z7 -> Z8 -> Z1 -> Z10
+tests/fixtures/esm/esm_flow_10_bottleneck.csv;3;cost;10;843.0;843.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;873.0;Z2 -> Z5 -> Z4 -> Z9 -> Z3 -> Z6 -> Z7 -> Z8 -> Z1 -> Z10
+tests/fixtures/esm/esm_flow_10_eight_machines.csv;8;sto;10;325.0;325.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;538.0;Z10 -> Z6 -> Z3 -> Z7 -> Z2 -> Z1 -> Z8 -> Z5 -> Z4 -> Z9
+tests/fixtures/esm/esm_flow_10_eight_machines.csv;8;cost;10;325.0;325.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;538.0;Z10 -> Z6 -> Z3 -> Z7 -> Z2 -> Z1 -> Z8 -> Z5 -> Z4 -> Z9
+tests/fixtures/esm/esm_flow_10_multiple_optima.csv;3;sto;10;0.0;0.0;zgodne potwierdzone optimum;41;19;11;10;;B10;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;0.0;Z9 -> Z8 -> Z7 -> Z6 -> Z5 -> Z4 -> Z3 -> Z2 -> Z10 -> Z1
+tests/fixtures/esm/esm_flow_10_multiple_optima.csv;3;cost;10;0.0;0.0;zgodne potwierdzone optimum;41;19;11;10;;B10;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;0.0;Z9 -> Z8 -> Z7 -> Z6 -> Z5 -> Z4 -> Z3 -> Z2 -> Z10 -> Z1
+tests/fixtures/esm/esm_flow_10_three_machines.csv;3;sto;10;96.0;96.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;119.0;Z5 -> Z3 -> Z2 -> Z1 -> Z6 -> Z7 -> Z4 -> Z9 -> Z10 -> Z8
+tests/fixtures/esm/esm_flow_10_three_machines.csv;3;cost;10;96.0;96.0;zgodne potwierdzone optimum;41;45;11;10;;B45;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;10;119.0;Z5 -> Z3 -> Z2 -> Z1 -> Z6 -> Z7 -> Z4 -> Z9 -> Z10 -> Z8
+tests/fixtures/esm/esm_jobs_05_tight_deadlines.csv;3;sto;5;7.0;7.0;pełny przegląd;11;7;6;5;;B7;0;7;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;12.0;Z5 -> Z3 -> Z2 -> Z1 -> Z4
+tests/fixtures/esm/esm_jobs_05_tight_deadlines.csv;3;cost;5;7.0;7.0;pełny przegląd;11;7;6;5;;B7;0;7;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;5;12.0;Z5 -> Z3 -> Z2 -> Z1 -> Z4
+tests/fixtures/esm/esm_jobs_06_component_wait.csv;3;sto;6;47.0;47.0;pełny przegląd;41;30;7;6;;B13;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;6;50.0;Z2 -> Z5 -> Z6 -> Z4 -> Z3 -> Z1
+tests/fixtures/esm/esm_jobs_06_component_wait.csv;3;cost;6;47.0;47.0;pełny przegląd;41;30;7;6;;B13;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;6;50.0;Z2 -> Z5 -> Z6 -> Z4 -> Z3 -> Z1
+tests/fixtures/esm/esm_jobs_07_parallel_balance.csv;3;sto;7;57.0;57.0;zgodne potwierdzone optimum;41;45;8;7;;B8;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;7;73.0;Z6 -> Z5 -> Z3 -> Z1 -> Z2 -> Z7 -> Z4
+tests/fixtures/esm/esm_jobs_07_parallel_balance.csv;3;cost;7;57.0;57.0;zgodne potwierdzone optimum;41;45;8;7;;B8;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;7;73.0;Z6 -> Z5 -> Z3 -> Z1 -> Z2 -> Z7 -> Z4
+tests/fixtures/esm/esm_jobs_08_changeovers.csv;3;sto;8;188.0;188.0;zgodne potwierdzone optimum;41;45;9;8;;B45;9;143;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;212.0;Z3 -> Z7 -> Z6 -> Z4 -> Z2 -> Z1 -> Z5 -> Z8
+tests/fixtures/esm/esm_jobs_08_changeovers.csv;3;cost;8;188.0;188.0;zgodne potwierdzone optimum;41;45;9;8;;B45;9;143;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;8;212.0;Z3 -> Z7 -> Z6 -> Z4 -> Z2 -> Z1 -> Z5 -> Z8
+tests/fixtures/esm/esm_jobs_09_urgent_mix.csv;3;sto;9;0.0;0.0;zgodne potwierdzone optimum;41;16;10;9;;B15;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;9;22.0;Z3 -> Z1 -> Z7 -> Z8 -> Z5 -> Z4 -> Z2 -> Z6 -> Z9
+tests/fixtures/esm/esm_jobs_09_urgent_mix.csv;3;cost;9;0.0;0.0;zgodne potwierdzone optimum;41;16;10;9;;B15;0;0;OPTIMAL_CONFIRMED;OPTIMAL_CONFIRMED;9;22.0;Z3 -> Z1 -> Z7 -> Z8 -> Z5 -> Z4 -> Z2 -> Z6 -> Z9

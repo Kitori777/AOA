@@ -11,7 +11,7 @@ import customtkinter as ctk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 
 from AOA.config import BASE_DIR, DATA_DIR
-from AOA.core.esm_project import ESM_METHODS
+from AOA.core.esm_project import ESM_NOMINAL_METHODS
 from AOA.gui.engineering_charts import build_esm_gantt_grid_figure
 
 
@@ -24,7 +24,7 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         self.geometry("1280x860")
         self.minsize(900, 600)
         by_method = {r["method"]: r for r in results}
-        self.results = [by_method[m] for m in ESM_METHODS if m in by_method]
+        self.results = [by_method[m] for m in ESM_NOMINAL_METHODS if m in by_method]
         self.figures = []
         self.canvases: list[FigureCanvasTkAgg] = []
         self.toolbars: list[NavigationToolbar2Tk] = []

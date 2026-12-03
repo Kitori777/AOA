@@ -131,11 +131,8 @@ def test_tree_is_capped_preserves_solution_and_only_uses_real_trace_records():
     assert len(solved.trace) <= 2511
     assert "STO=96" in nodes[0].details
     figure = build_mopt_tree_figure(nodes)
-    best_leaf = next(n for n in best if n.leaf)
-    leaf_text = next(
-        t.get_text() for t in figure.axes[0].texts if t.get_text().startswith(best_leaf.label)
-    )
-    assert solved.evaluation["order"][-1] in leaf_text.split("kolejnosc:")[1]
+    sequence = "kolejnosc: " + " -> ".join(solved.evaluation["order"])
+    assert sequence in " ".join(text.get_text() for text in figure.axes[0].texts)
 
 
 def test_tree_refuses_a_cached_solution_for_different_input():
@@ -145,6 +142,41 @@ def test_tree_refuses_a_cached_solution_for_different_input():
         build_mopt_solution_tree(
             [replace(jobs[0], deadline=1), *jobs[1:]], n_machines=2, solution=solved
         )
+
+
+@pytest.mark.parametrize(("machines", "objective"), [(3, "sto"), (4, "cost"), (8, "waste")])
+def test_live_tree_matches_both_plans_for_multiple_machines(machines, objective):
+    source = load_esm_jobs("data/esm/article/mper_2014_sheet_waste.csv")
+    jobs = [
+        replace(job, deadline=job.deadline - 3) if job.job_id == "Z4" else job for job in source
+    ]
+    results = {
+        row["method"]: row
+        for row in evaluate_esm_methods(
+            jobs, ["MT", "MOPT"], n_machines=machines, objective=objective
+        )
+    }
+    solution = results["MOPT"]["flowshop_solution"]
+    before = len(solution.trace)
+    nodes = build_mopt_solution_tree(
+        list(solution.source_jobs),
+        n_machines=machines,
+        solution=solution,
+        show_mt=True,
+        max_nodes=45,
+    )
+    assert len(solution.trace) == before
+    assert [n.edge_label for n in nodes if n.parent_id and n.chosen] == results["MOPT"][
+        "scheduled_order"
+    ]
+    assert [n.edge_label for n in nodes if n.mt_reference] == results["MT"]["scheduled_order"]
+    assert f"STO={results['MOPT']['sto']:g} min" in nodes[0].details
+    figure = build_mopt_tree_figure(nodes)
+    figure.canvas.draw()
+    assert "od początku" in figure.axes[0].get_title()
+    assert any(line.get_color() == "#16803c" for line in figure.axes[0].lines)
+    if results["MT"]["order"] != results["MOPT"]["order"]:
+        assert any(line.get_color() == "#b47700" for line in figure.axes[0].lines)
 
 
 def test_every_bundled_flow_file_runs_all_four_methods():

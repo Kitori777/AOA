@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -26,19 +27,24 @@ from AOA.core.esm_costs import (
 )
 from AOA.core.esm_project import (
     ESM_DEFAULT_SCENARIO,
-    ESM_METHODS,
+    ESM_NOMINAL_METHODS,
     ESM_TIME_MODES,
+    ESM_TREE_VIEW_LIMIT,
     build_mopt_solution_tree,
+    build_most_solution_tree,
     esm_csv_has_costs,
     esm_method_warnings,
+    esm_tree_counts,
     evaluate_esm_methods,
     list_esm_scenarios,
     load_esm_jobs,
     prepare_esm_flow_jobs,
 )
 from AOA.core.flowshop import FLOW_METHODS
+from AOA.core.most import MOST_REQUIREMENTS, most_available
 from AOA.core.optimization.models import Job
 from AOA.core.sheet_waste import waste_description
+from AOA.gui.article_tree import build_article_tree_figure, tree_branch_views
 from AOA.gui.engineering_charts import build_mopt_tree_figure
 from AOA.gui.engineering_cost_editor import EngineeringCostEditor
 from AOA.gui.engineering_exports import (
@@ -59,6 +65,7 @@ METHOD_HELP = {
     "MO": "Najpierw zlecenia z najkrótszym czasem obróbki.",
     "MZO": "Najpierw zlecenia z najdłuższym czasem obróbki.",
     "MOPT": "Szuka minimum wybranego celu. Wynik pokazuje, czy optimum zostało potwierdzone.",
+    "MOST": "Rozgałęzia od końca według opóźnienia i zapasu czasu. " + MOST_REQUIREMENTS,
     "ECO_WASTE": "W celu Odpad poprawia wykorzystanie arkuszy przy limicie STOmin + ε.",
     "COMPONENT_READY_EDD": "Uwzględnia gotowość komponentów i terminy. Bez kompletu komponentów zlecenie nie ruszy.",
     "ROBUST_MC": "Ocenia kolejności w 1000 symulacji awarii. Kolejne 1000 niezależnie sprawdza wynik.",
@@ -91,7 +98,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self.activity_var = ctk.StringVar(value="Gotowe do obliczeń.")
         self.method_vars = {
             method: ctk.BooleanVar(value=method in {"MT", "MO", "MZO", "MOPT"})
-            for method in ESM_METHODS
+            for method in ESM_NOMINAL_METHODS
         }
         self.jobs: list[Job] = []
         self.results: list[dict] = []
@@ -292,7 +299,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self.preset_buttons = self.settings_panel.preset_buttons
         self._method_shells = []
         self._method_notes = []
-        for index, method in enumerate(ESM_METHODS):
+        for index, method in enumerate(ESM_NOMINAL_METHODS):
             row, column = divmod(index, 2)
             shell = ctk.CTkFrame(card, corner_radius=10, fg_color="#102333")
             shell.grid(row=row + 2, column=column, sticky="nsew", padx=7, pady=6)
@@ -315,7 +322,7 @@ class EngineeringModePage(ctk.CTkFrame):
             )
             note.pack(anchor="w", padx=40, pady=(0, 10))
             self._method_notes.append(note)
-        action_row = 2 + (len(ESM_METHODS) + 1) // 2
+        action_row = 2 + (len(ESM_NOMINAL_METHODS) + 1) // 2
         self.run_button = ctk.CTkButton(
             card,
             text="Oblicz i porownaj",
@@ -350,7 +357,7 @@ class EngineeringModePage(ctk.CTkFrame):
             for index, shell in enumerate(self._method_shells):
                 row, column = divmod(index, columns)
                 shell.grid(row=row + 2, column=column, columnspan=1 if wide else 2)
-            action_row = 2 + (len(ESM_METHODS) + columns - 1) // columns
+            action_row = 2 + (len(ESM_NOMINAL_METHODS) + columns - 1) // columns
             self.run_button.grid(row=action_row)
             progress_visible = bool(self.progress.winfo_manager())
             self.progress.grid_configure(row=action_row + 1)
@@ -387,7 +394,7 @@ class EngineeringModePage(ctk.CTkFrame):
 
         ctk.CTkLabel(
             tree_card,
-            text="Drzewo rozwiazania MOpt",
+            text="Drzewa rozwiązań MOpt i MOST",
             font=("Segoe UI", 14, "bold"),
         ).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 2))
         ctk.CTkLabel(
@@ -406,6 +413,24 @@ class EngineeringModePage(ctk.CTkFrame):
             fg_color="#0f766e",
             hover_color="#115e59",
         ).grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 14))
+
+        self.most_tree_button = ctk.CTkButton(
+            tree_card,
+            text="PIERWSZA ŚCIEŻKA MOST",
+            command=self.show_most_tree,
+            height=44,
+            font=("Segoe UI", 13, "bold"),
+            fg_color="#0f766e",
+            hover_color="#115e59",
+        )
+        self.most_tree_button.grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 8))
+        self.most_full_tree_button = ctk.CTkButton(
+            tree_card,
+            text="Pokaż drzewo przeszukania MOST",
+            command=lambda: self.show_most_tree(full=True),
+            height=36,
+        )
+        self.most_full_tree_button.grid(row=4, column=0, sticky="ew", padx=14, pady=(0, 14))
 
         ctk.CTkButton(
             card,
@@ -492,6 +517,8 @@ class EngineeringModePage(ctk.CTkFrame):
             columns=(
                 "rank",
                 "method",
+                "tree_blocks",
+                "tree_labels",
                 "order",
                 "sto",
                 "cost",
@@ -509,6 +536,8 @@ class EngineeringModePage(ctk.CTkFrame):
         headings = (
             ("rank", "Miejsce", 75),
             ("method", "Metoda", 120),
+            ("tree_blocks", "Liście (B)", 78),
+            ("tree_labels", "Etykiety (Z)", 92),
             ("order", "Kolejnosc", 270),
             ("sto", "Suma opoznien", 145),
             ("cost", "Koszt [j.p.]", 120),
@@ -652,7 +681,8 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def select_method_preset(self, name: str) -> None:
         basic = {"MT", "MO", "MZO", "MOPT"}
-        chosen = {"basic": basic, "extra": set(ESM_METHODS) - basic, "all": set(ESM_METHODS)}[name]
+        all_methods = set(ESM_NOMINAL_METHODS)
+        chosen = {"basic": basic, "extra": all_methods - basic, "all": all_methods}[name]
         for method, variable in self.method_vars.items():
             variable.set(
                 method in chosen and self.method_checkboxes[method].cget("state") != "disabled"
@@ -714,6 +744,8 @@ class EngineeringModePage(ctk.CTkFrame):
                 "processing", text="Czasy M1 / M2 / ... [min]" if flow else "Czas obrobki [min]"
             )
             for method, checkbox in self.method_checkboxes.items():
+                if method == "MOST":
+                    continue
                 enabled = (not flow or method in FLOW_METHODS) and not (
                     sheet_data and method == "ROBUST_MC"
                 )
@@ -876,16 +908,16 @@ class EngineeringModePage(ctk.CTkFrame):
         except (OSError, ValueError, TclError) as exc:
             messagebox.showerror("Opis wyniku", str(exc), parent=self)
 
-    def run_analysis(self, *, then=None, require_mopt: bool = False) -> None:
+    def run_analysis(self, *, then=None, required_method: str | None = None) -> None:
         if self._future is not None:
             self.status_var.set("Obliczenia trwaja. Poczekaj na zakonczenie biezacego porownania.")
             return
         try:
             if not self._source_ready():
                 return
-            selected = [method for method in ESM_METHODS if self.method_vars[method].get()]
-            if require_mopt and "MOPT" not in selected:
-                selected.append("MOPT")
+            selected = [method for method in ESM_NOMINAL_METHODS if self.method_vars[method].get()]
+            if required_method and required_method not in selected:
+                selected.append(required_method)
             if not selected:
                 raise ValueError("Wybierz przynajmniej jedna metode.")
             self._clear_results()
@@ -923,7 +955,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 epsilon_min=self.epsilon_value(),
             )
             self.status_var.set(
-                "Obliczanie w tle... MOpt: do 10 s / 100 000 stanow. Okno pozostaje aktywne."
+                "Obliczanie w tle. MOpt i MOST: do 10 s / 100 000 stanów na metodę."
             )
             self._set_busy(True)
             self._poll_timer = self.after(60, lambda: self._poll_analysis(generation, then))
@@ -967,12 +999,15 @@ class EngineeringModePage(ctk.CTkFrame):
             self._result_context = self._run_context
             for index, result in enumerate(self.results, start=1):
                 risk = result.get("risk_validation_summary", result.get("risk_summary", {}))
+                counts = esm_tree_counts(result)
                 iid = self.result_tree.insert(
                     "",
                     "end",
                     values=(
                         index,
                         METHOD_LABELS[result["method"]],
+                        counts.get("liscie", "—"),
+                        counts.get("etykiety_galezi", "—"),
                         " -> ".join(result["order"]),
                         f"{result['sto']:g}",
                         f"{result['total_tardiness_cost']:.2f}",
@@ -1020,7 +1055,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 return
             mopt = next((r for r in self.results if r["method"] == "MOPT"), None)
             if mopt is None:
-                self.run_analysis(then=self.show_mopt_tree, require_mopt=True)
+                self.run_analysis(then=self.show_mopt_tree, required_method="MOPT")
                 return
             if "flowshop_solution" not in mopt:
                 raise ValueError(
@@ -1031,23 +1066,73 @@ class EngineeringModePage(ctk.CTkFrame):
                 list(solution.source_jobs),
                 n_machines=int(self.machine_var.get()),
                 solution=solution,
-                max_nodes=45,
+                max_nodes=ESM_TREE_VIEW_LIMIT,
+                show_mt=True,
             )
             self._show_figure(
                 "Drzewo MOpt",
                 build_mopt_tree_figure(nodes),
                 f"{mopt['search_status']}; kryterium: {OBJECTIVES[mopt.get('objective', 'sto')]}; "
                 f"{waste_description(mopt)}; STO={mopt['sto']:g} min; koszt={mopt['total_tardiness_cost']:g} j.p. "
-                "Te same operacje i ograniczenia co w rankingu oraz na Gantcie.",
+                + (
+                    "Kolejność od końca. Żółte gałęzie wskazują fragmenty MT obecne w drzewie publikacji."
+                    if nodes[0].article_lines
+                    else "Kolejność od początku. Żółty pokazuje plan porównawczy MT."
+                )
+                + " Zielony wskazuje MOpt, także na wspólnych odcinkach z MT. "
+                "Czerwony wskazuje pozostałe gałęzie, a przekreślenie oznacza odcięcie.",
+                branch_views=tree_branch_views(nodes, build_mopt_tree_figure),
             )
         except Exception as exc:
             messagebox.showerror("Drzewo MOpt", str(exc))
+
+    def show_most_tree(self, *, full: bool = False) -> None:
+        try:
+            if not self._source_ready():
+                return
+            result = next((r for r in self.results if r["method"] == "MOST"), None)
+            if result is None:
+                self.run_analysis(
+                    then=lambda: self.show_most_tree(full=full), required_method="MOST"
+                )
+                return
+            if "flowshop_solution" not in result:
+                raise ValueError("Brak dopuszczonych zleceń do drzewa MOST.")
+            nodes = build_most_solution_tree(
+                result["flowshop_solution"], initial_path_only=not full
+            )
+            detail = (
+                "Zielony pokazuje MOST, żółty fragment MT, czerwony pozostałe gałęzie. "
+                "Przekreślenie oznacza odcięcie."
+                if full
+                else f"Pierwsza ścieżka: {len(nodes)} bloków. "
+                f"Wartość celu {result['initial_objective']:g}. "
+                "Wynik weryfikacji jest widoczny w drzewie przeszukania."
+            )
+            self._show_figure(
+                "Drzewo MOST" if full else "Pierwsza ścieżka MOST",
+                build_article_tree_figure(nodes, method="MOST"),
+                (
+                    f"{result['search_status']}. Bloki przeszukania: {result['search_states']}. "
+                    if full
+                    else ""
+                )
+                + "Kolejność od końca. p to różnica czasu, r to zapas, q to ich suma w minutach. "
+                + detail,
+                branch_views=tree_branch_views(
+                    nodes, lambda branch: build_article_tree_figure(branch, method="MOST")
+                )
+                if full
+                else None,
+            )
+        except Exception as exc:
+            messagebox.showerror("Drzewo MOST", str(exc))
 
     def show_gantt(self) -> None:
         try:
             if not self._source_ready():
                 return
-            selected = [method for method in ESM_METHODS if self.method_vars[method].get()]
+            selected = [method for method in ESM_NOMINAL_METHODS if self.method_vars[method].get()]
             if not selected:
                 raise ValueError("Wybierz przynajmniej jedna metode.")
             available = {result["method"]: result for result in self.results}
@@ -1060,7 +1145,14 @@ class EngineeringModePage(ctk.CTkFrame):
         except Exception as exc:
             messagebox.showerror("Wykres Gantta", str(exc))
 
-    def _show_figure(self, title: str, figure: Figure, note: str) -> None:
+    def _show_figure(
+        self,
+        title: str,
+        figure: Figure,
+        note: str,
+        *,
+        branch_views: dict[str, Callable[[], Figure]] | None = None,
+    ) -> None:
         window = ctk.CTkToplevel(self)
         window.title(title)
         window.geometry("1180x760")
@@ -1082,18 +1174,97 @@ class EngineeringModePage(ctk.CTkFrame):
         scroller.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
         host = ttk.Frame(scroller)
         scroller.create_window((0, 0), window=host, anchor="nw")
+        full_figure = figure
+        base_width, base_height = figure.bbox.size
+        base_dpi = figure.dpi
+        scale = min(1.0, 1100 / base_width, 570 / base_height)
+        figure.set_dpi(base_dpi * scale)
         canvas = FigureCanvasTkAgg(figure, master=host)
         canvas.draw()
-        canvas.get_tk_widget().pack()
+        plot = canvas.get_tk_widget()
+        plot.pack()
         host.bind("<Configure>", lambda _e: scroller.configure(scrollregion=scroller.bbox("all")))
 
-        def center_chart() -> None:
-            width = canvas.get_tk_widget().winfo_reqwidth()
-            scroller.xview_moveto(max(0.0, 0.5 - scroller.winfo_width() / (2 * width)))
+        def resize_chart(zoom: float, *, overview: bool = False) -> None:
+            nonlocal scale
+            view_w, view_h = scroller.winfo_width(), scroller.winfo_height()
+            old_w, old_h = max(1, plot.winfo_width()), max(1, plot.winfo_height())
+            focus_x = scroller.canvasx(view_w / 2) / old_w
+            focus_y = scroller.canvasy(view_h / 2) / old_h
+            fit = min(1.0, max(1, view_w - 2) / base_width, max(1, view_h - 2) / base_height)
+            scale = min(1.0, max(fit, zoom))
+            width, height = round(base_width * scale), round(base_height * scale)
+            figure.set_dpi(base_dpi * scale)
+            figure.set_size_inches(base_width / base_dpi, base_height / base_dpi, forward=False)
+            plot.configure(width=width, height=height)
+            canvas.draw_idle()
 
-        window.after_idle(center_chart)
-        toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
+            def restore_view() -> None:
+                scroller.configure(scrollregion=(0, 0, width, height))
+                scroller.xview_moveto(0 if overview else max(0.0, focus_x - view_w / (2 * width)))
+                scroller.yview_moveto(0 if overview else max(0.0, focus_y - view_h / (2 * height)))
+
+            window.after_idle(restore_view)
+
+        def fit_chart() -> None:
+            available_width = scroller.winfo_width() - 2
+            available_height = scroller.winfo_height() - 2
+            if min(available_width, available_height) <= 0:
+                return
+            resize_chart(
+                min(1.0, available_width / base_width, available_height / base_height),
+                overview=True,
+            )
+
+        toolbar = NavigationToolbar2Tk(canvas, toolbar_frame, pack_toolbar=False)
+        toolbar.pack(side="left", fill="x", expand=True)
         toolbar.update()
+        ttk.Button(
+            toolbar_frame, text="+", width=4, command=lambda: resize_chart(scale * 1.25)
+        ).pack(side="right", padx=2)
+        ttk.Button(
+            toolbar_frame, text="−", width=4, command=lambda: resize_chart(scale / 1.25)
+        ).pack(side="right", padx=2)
+        ttk.Button(toolbar_frame, text="100%", command=lambda: resize_chart(1.0)).pack(
+            side="right", padx=4
+        )
+        ttk.Button(toolbar_frame, text="Dopasuj drzewo", command=fit_chart).pack(
+            side="right", padx=4
+        )
+        if branch_views:
+            all_branches = "Całe drzewo"
+            branch = ttk.Combobox(
+                window,
+                values=(all_branches, *branch_views),
+                state="readonly",
+                width=34,
+            )
+            branch.set(all_branches)
+            branch.pack(before=viewport, anchor="w", padx=8, pady=(4, 0))
+            full_size = (base_width, base_height, base_dpi)
+
+            def change_branch(_event) -> None:
+                nonlocal figure, base_width, base_height, base_dpi
+                if branch.get() == all_branches:
+                    figure = full_figure
+                    base_width, base_height, base_dpi = full_size
+                else:
+                    figure = branch_views[branch.get()]()
+                    base_width, base_height = figure.bbox.size
+                    base_dpi = figure.dpi
+                canvas.figure = figure
+                figure.set_canvas(canvas)
+                toolbar.update()
+                fit_chart()
+
+            branch.bind("<<ComboboxSelected>>", change_branch)
+
+        def fit_initial_view(event) -> None:
+            if min(event.width, event.height) > 2:
+                scroller.unbind("<Configure>", initial_fit)
+                fit_chart()
+
+        initial_fit = scroller.bind("<Configure>", fit_initial_view, add="+")
         dragging = False
 
         def start_drag(event) -> None:
@@ -1112,7 +1283,7 @@ class EngineeringModePage(ctk.CTkFrame):
             nonlocal dragging
             dragging = False
 
-        for widget in (scroller, canvas.get_tk_widget()):
+        for widget in (scroller, plot):
             widget.bind("<ButtonPress-1>", start_drag, add="+")
             widget.bind("<Double-Button-1>", start_drag, add="+")
             widget.bind("<Motion>", move_drag, add="+")
@@ -1255,6 +1426,14 @@ class EngineeringModePage(ctk.CTkFrame):
         }[mode]
         self.model_var.set(f"Przeplyw przez {machines} maszyn. {explanation}")
         self.settings_panel.refresh(self.jobs if not self._source_dirty else [])
+        admitted = [job for job in self.jobs if job.stock_status != "UNSCHEDULABLE"]
+        supported = bool(admitted) and most_available(admitted, machines, self.objective_code())
+        state = "normal" if supported else "disabled"
+        self.method_checkboxes["MOST"].configure(state=state)
+        self.most_tree_button.configure(state=state)
+        self.most_full_tree_button.configure(state=state)
+        if not supported:
+            self.method_vars["MOST"].set(False)
         if self._loaded_path is not None and not self._source_dirty:
             self.context_var.set(
                 f"Wczytano: {self._loaded_path}\n"
