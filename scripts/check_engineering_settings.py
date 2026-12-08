@@ -110,7 +110,7 @@ def main() -> None:
             for iid, result in page.result_by_iid.items()
         }
         assert counts["MOPT"] == ("13", "37")
-        assert counts["MOST"] == ("21", "50")
+        assert counts["MOST"] == ("11", "31")
         assert counts["MT"] == ("—", "—")
         with patch.object(page, "_show_figure") as show:
             page.most_full_tree_button.invoke()

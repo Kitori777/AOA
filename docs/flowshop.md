@@ -109,7 +109,8 @@ dolicza się tolerancję, a kᵢ oznacza stawkę kary. Dla STO kᵢ = 1.
 - Bieżące opóźnienie wynosi aᵢ = max(0, S − Dᵢ), a składnik celu pᵢ = kᵢ · aᵢ.
 - Zapas czasu wynosi rᵢ = Dᵢ − tᵢ. W pierwszej kolejności sprawdzane są
   zlecenia z aᵢ = 0. W ramach każdej grupy decyduje rosnący priorytet
-  qᵢ = aᵢ + rᵢ, a przy remisie identyfikator zlecenia.
+  qᵢ = pᵢ + rᵢ, a przy remisie identyfikator zlecenia. W wariancie
+  kosztowym qᵢ jest wskaźnikiem kolejności łączącym karę i zapas.
 - Priorytet qᵢ ustala kolejność badania. Gałąź jest odcinana, gdy dolne
   ograniczenie przekracza wynik najlepszego pełnego planu lub gdy nie może
   poprawić żadnego kryterium w porównaniu z planem o tej samej wartości celu.
@@ -132,9 +133,10 @@ bloków, w tym jeden liść z pełnym planem.
 Widok **Pierwsza ścieżka MOST** pokazuje cztery bloki tego harmonogramu.
 Przycisk **Pokaż drzewo przeszukania MOST** pokazuje również blok B5
 i odcięcia. CSV podaje osobno liczbę bloków pierwszej ścieżki oraz jej
-wartość celu. Na jednej maszynie w ART3 2/W2 pierwsza ścieżka wybiera Z5
-na końcu. Już samo Z5 kosztuje wtedy 320 j.p., a cały plan 470 j.p.
-Optimum 300 j.p. pojawia się dopiero po sprawdzeniu innych gałęzi.
+wartość celu. W ART3 2/W2 dla kosztu opóźnień wartości pᵢ w B1 wynoszą
+170, 140, 260, 240 i 320 j.p., a wartości qᵢ wynoszą 180, 160, 300, 270
+i 380. Pierwsza ścieżka wybiera Z2 na koniec i daje 350 j.p. w B5.
+Przeszukanie potwierdza optimum 300 j.p., osiągnięte w B8.
 
 W porównaniu czasu `czas_do_pierwszego_planu_s` oznacza pierwszą wykonalną
 kolejność. `czas_do_najlepszego_wyniku_s` oznacza chwilę, w której metoda
@@ -148,7 +150,8 @@ Przy co najmniej czterech maszynach dolne ograniczenia dla prefiksów
 od dwóch do czterech zleceń mogą zostać obliczone przez przegląd
 ich kolejności. Najwcześniejszą chwilę zwolnienia każdej maszyny i
 minimalny koszt prefiksu wyznacza się osobno, co daje dolne ograniczenia.
-Mediany dla 41 wariantów są w [porównaniu MOST i MOpt](Porownanie_MOST_MOpt.csv).
+[Porównanie czasów MOST i MOpt](Porownanie_MOST_MOpt.csv) zawiera mediany
+dla 41 wariantów zmierzone przed poprawką priorytetu kosztowego.
 
 Kolumna `pierwszy_blok_z_wynikiem` oznacza pierwszy blok z końcową wartością
 celu w numeracji widocznego drzewa rozgałęzianego od końca. Dla MOpt na

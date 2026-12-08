@@ -1117,7 +1117,11 @@ class EngineeringModePage(ctk.CTkFrame):
                     if full
                     else ""
                 )
-                + "Kolejność od końca. p to różnica czasu, r to zapas, q to ich suma w minutach. "
+                + (
+                    "Kolejność od końca. p to kara po uwzględnieniu stawki, r to zapas, q = p + r. "
+                    if result["objective"] == "cost"
+                    else "Kolejność od końca. p to opóźnienie, r to zapas, q = p + r. "
+                )
                 + detail,
                 branch_views=tree_branch_views(
                     nodes, lambda branch: build_article_tree_figure(branch, method="MOST")

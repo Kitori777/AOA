@@ -47,7 +47,7 @@ class MostCandidate:
 
     @property
     def priority(self) -> float:
-        return self.tardiness + self.reserve
+        return self.charge + self.reserve
 
 
 def solve_most(

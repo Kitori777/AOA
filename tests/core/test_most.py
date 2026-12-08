@@ -74,10 +74,18 @@ def test_most_art3_w2_shows_first_route_separately_from_verified_optimum():
     result = evaluate_esm_methods(load_esm_jobs(path), ["MOST"], objective="cost")[0]
     solution = result["flowshop_solution"]
     first = build_most_solution_tree(solution, initial_path_only=True)
-    assert first[1].edge_label == "Z5"
+    rows = sorted(solution.initial_trace[()]["candidates"], key=lambda row: row.index)
+    assert [row.charge for row in rows] == [170, 140, 260, 240, 320]
+    assert [row.priority for row in rows] == [180, 160, 300, 270, 380]
+    assert first[1].edge_label == "Z2"
     assert len(first) == 5
-    assert first[-1].score == result["initial_objective"] == 470
+    assert first[-1].score == result["initial_objective"] == 350
+    assert "p(Z3)=260, r=40, q=300" in first[0].details
     assert result["total_tardiness_cost"] == 300
+    optimum = next(
+        node for node in build_most_solution_tree(solution) if node.leaf and node.score == 300
+    )
+    assert optimum.node_id == "B8"
     assert solution.confirmed
 
 

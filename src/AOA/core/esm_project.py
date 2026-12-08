@@ -757,7 +757,7 @@ def build_most_solution_tree(
         if best_path_only and len(path) < len(best):
             displayed_rows = [row for row in rows if row.index == best[len(path)]]
         comparisons = ", ".join(
-            f"p({jobs[row.index].job_id})={row.tardiness:g}, r={row.reserve:g}, q={row.priority:g}"
+            f"p({jobs[row.index].job_id})={row.charge:g}, r={row.reserve:g}, q={row.priority:g}"
             + (" (priorytet 0)" if row.tardiness == 0 else "")
             for row in sorted(displayed_rows, key=lambda row: jobs[row.index].job_id)
         )
