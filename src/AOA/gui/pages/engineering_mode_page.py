@@ -377,8 +377,7 @@ class EngineeringModePage(ctk.CTkFrame):
         ctk.CTkLabel(
             card,
             text=(
-                "Gantty pokazuja wszystkie zaznaczone metody, po cztery na zakladke (2 x 2). "
-                "Przed pierwszym uzyciem przycisk sam uruchomi obliczenia."
+                "W oknie Gantta wybierz do czterech metod do porównania w układzie 2 × 2."
             ),
             text_color=COLORS["text_muted"],
             justify="left",
@@ -416,32 +415,18 @@ class EngineeringModePage(ctk.CTkFrame):
 
         self.most_tree_button = ctk.CTkButton(
             tree_card,
-            text="PIERWSZA ŚCIEŻKA MOST",
+            text="UTWÓRZ DRZEWO MOST",
             command=self.show_most_tree,
             height=44,
             font=("Segoe UI", 13, "bold"),
             fg_color="#0f766e",
             hover_color="#115e59",
         )
-        self.most_tree_button.grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 8))
-        self.most_full_tree_button = ctk.CTkButton(
-            tree_card,
-            text="Pokaż drzewo przeszukania MOST",
-            command=lambda: self.show_most_tree(full=True),
-            height=36,
-        )
-        self.most_full_tree_button.grid(row=4, column=0, sticky="ew", padx=14, pady=(0, 14))
-
-        ctk.CTkButton(
-            card,
-            text="POROWNAJ 4 GANTTY W TEORII (2 x 2)",
-            command=self.show_theory_gantts,
-            height=40,
-        ).grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 14))
+        self.most_tree_button.grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 14))
 
         ctk.CTkLabel(
             gantt_card,
-            text="Gantty wszystkich wybranych metod (2 x 2)",
+            text="Porównanie harmonogramów Gantta (2 × 2)",
             font=("Segoe UI", 14, "bold"),
         ).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 2))
         ctk.CTkLabel(
@@ -1086,48 +1071,38 @@ class EngineeringModePage(ctk.CTkFrame):
         except Exception as exc:
             messagebox.showerror("Drzewo MOpt", str(exc))
 
-    def show_most_tree(self, *, full: bool = False) -> None:
+    def show_most_tree(self) -> None:
         try:
             if not self._source_ready():
                 return
             result = next((r for r in self.results if r["method"] == "MOST"), None)
             if result is None:
-                self.run_analysis(
-                    then=lambda: self.show_most_tree(full=full), required_method="MOST"
-                )
+                self.run_analysis(then=self.show_most_tree, required_method="MOST")
                 return
             if "flowshop_solution" not in result:
                 raise ValueError("Brak dopuszczonych zleceń do drzewa MOST.")
-            nodes = build_most_solution_tree(
-                result["flowshop_solution"], initial_path_only=not full
-            )
-            detail = (
-                "Zielony pokazuje MOST, żółty fragment MT, czerwony pozostałe gałęzie. "
-                "Przekreślenie oznacza odcięcie."
-                if full
-                else f"Pierwsza ścieżka: {len(nodes)} bloków. "
-                f"Wartość celu {result['initial_objective']:g}. "
-                "Wynik weryfikacji jest widoczny w drzewie przeszukania."
+            solution = result["flowshop_solution"]
+            detail_nodes = build_most_solution_tree(solution, show_cut_blocks=True)
+            compact = len(detail_nodes) > 24
+            nodes = build_most_solution_tree(solution) if compact else detail_nodes
+            views = tree_branch_views(
+                detail_nodes, lambda branch: build_article_tree_figure(branch, method="MOST")
             )
             self._show_figure(
-                "Drzewo MOST" if full else "Pierwsza ścieżka MOST",
+                "Drzewo MOST",
                 build_article_tree_figure(nodes, method="MOST"),
                 (
                     f"{result['search_status']}. Bloki przeszukania: {result['search_states']}. "
-                    if full
-                    else ""
                 )
                 + (
-                    "Kolejność od końca. p to kara po uwzględnieniu stawki, r to zapas, q = p + r. "
+                    "Kryterium: koszt opóźnień. Kolejność od końca. "
+                    "p = stawka × opóźnienie ponad tolerancję, q = p + zapas r. "
                     if result["objective"] == "cost"
                     else "Kolejność od końca. p to opóźnienie, r to zapas, q = p + r. "
                 )
-                + detail,
-                branch_views=tree_branch_views(
-                    nodes, lambda branch: build_article_tree_figure(branch, method="MOST")
-                )
-                if full
-                else None,
+                + "Zielony: MOST. Żółty: fragment MT. Czerwone bloki O podają powód odcięcia."
+                + (" Wybierz gałąź, aby odczytać bloki odcięć." if compact else ""),
+                branch_views=views,
             )
         except Exception as exc:
             messagebox.showerror("Drzewo MOST", str(exc))
@@ -1137,14 +1112,29 @@ class EngineeringModePage(ctk.CTkFrame):
             if not self._source_ready():
                 return
             selected = [method for method in ESM_NOMINAL_METHODS if self.method_vars[method].get()]
-            if not selected:
-                raise ValueError("Wybierz przynajmniej jedna metode.")
             available = {result["method"]: result for result in self.results}
             if any(method not in available for method in selected):
                 self.run_analysis(then=self.show_gantt)
                 return
+            methods = [
+                method
+                for method in ESM_NOMINAL_METHODS
+                if self.method_checkboxes[method].cget("state") != "disabled"
+            ]
+            jobs = list(self.jobs)
+            options = {
+                "n_machines": int(self.machine_var.get()),
+                "time_mode": self.time_mode_code(),
+                "objective": self.objective_code(),
+                "epsilon_min": self.epsilon_value(),
+            }
             self.gantt_window = GanttComparisonWindow(
-                self, [available[method] for method in selected]
+                self,
+                [available[method] for method in selected],
+                methods=methods,
+                load_methods=lambda missing: self._executor.submit(
+                    evaluate_esm_methods, jobs, missing, **options
+                ),
             )
         except Exception as exc:
             messagebox.showerror("Wykres Gantta", str(exc))
@@ -1435,7 +1425,6 @@ class EngineeringModePage(ctk.CTkFrame):
         state = "normal" if supported else "disabled"
         self.method_checkboxes["MOST"].configure(state=state)
         self.most_tree_button.configure(state=state)
-        self.most_full_tree_button.configure(state=state)
         if not supported:
             self.method_vars["MOST"].set(False)
         if self._loaded_path is not None and not self._source_dirty:

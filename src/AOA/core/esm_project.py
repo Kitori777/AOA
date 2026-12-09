@@ -15,7 +15,7 @@ from AOA.core.engineering_methods import (
     sequence_component_ready_flowshop,
     sequence_eco_flowshop,
 )
-from AOA.core.esm_costs import job_penalty, objective_value, validate_objective
+from AOA.core.esm_costs import DelayPenalty, job_penalty, objective_value, validate_objective
 from AOA.core.flowshop import (
     FLOW_METHODS,
     FlowShopJob,
@@ -71,6 +71,10 @@ ESM_TIME_MODES = {
 }
 
 ESM_SCENARIO_LABELS: dict[str, str] = {
+    **{
+        f"Dylewski_1M_Przyklad_{i}.csv": f"Dylewski | przykład {i} | {jobs} zlecenia, 1 maszyna"
+        for i, jobs in enumerate((3, 3, 3, 4), start=1)
+    },
     "whatif_bottleneck.csv": "Co jeśli 3 | którą maszynę usprawnić? | 4 zlecenia, 2 maszyny",
     "whatif_leaders.csv": "Co jeśli 4 | kiedy zmienia się lider? | 4 zlecenia, 1 maszyna",
     "whatif_outage_transfer.csv": "Co jeśli 5 | zatrzymanie M1 lub M2 | 4 zlecenia, 2 maszyny",
@@ -707,6 +711,7 @@ def build_most_solution_tree(
     show_mt: bool = True,
     best_path_only: bool = False,
     initial_path_only: bool = False,
+    show_cut_blocks: bool = False,
 ) -> list[EsmTreeNode]:
     """Render the backward blocks and cuts recorded by the MOST search."""
     if solution.evaluation.get("method") != "MOST":
@@ -738,6 +743,7 @@ def build_most_solution_tree(
     symbol = "Sbr" if stages > 1 else "Kop" if objective == "cost" else "Sop"
     duration_symbol = "S1" if stages > 1 else "S"
     nodes = []
+    cut_nodes = []
     for path in paths:
         state = trace[path]
         total, accumulated = state["remaining_time"], state["accumulated"]
@@ -756,14 +762,21 @@ def build_most_solution_tree(
         displayed_rows = rows
         if best_path_only and len(path) < len(best):
             displayed_rows = [row for row in rows if row.index == best[len(path)]]
-        comparisons = ", ".join(
-            f"p({jobs[row.index].job_id})={row.charge:g}, r={row.reserve:g}, q={row.priority:g}"
-            + (" (priorytet 0)" if row.tardiness == 0 else "")
-            for row in sorted(displayed_rows, key=lambda row: jobs[row.index].job_id)
-        )
+        comparisons = []
+        for row in sorted(displayed_rows, key=lambda row: jobs[row.index].job_id):
+            job = jobs[row.index]
+            charge = f"{row.charge:g}"
+            if objective == "cost":
+                rate = job_penalty(job).rate_per_min
+                if rate != 1:
+                    charge = f"{row.tardiness:g}·{rate:g}={charge}"
+            priority = f"q={row.priority:g}"
+            if row.tardiness == 0:
+                priority += " (priorytet 0)"
+            comparisons.append(f"p({job.job_id})={charge}, r={row.reserve:g}, {priority}")
         notes = []
         cuts = {} if path_only else state["cuts"]
-        if cuts:
+        if cuts and not show_cut_blocks:
             groups = []
             for i, (bound, limit) in cuts.items():
                 immediate = accumulated + charges[i]
@@ -791,7 +804,7 @@ def build_most_solution_tree(
             notes.append(f"Widok obejmuje {len(paths)} z {solution.visited} odwiedzonych bloków.")
         node_id = ids[path]
         edge = jobs[path[-1]].job_id if path else ""
-        lines = (first, comparisons, *notes)
+        lines = (first, ", ".join(comparisons), *notes)
         nodes.append(
             EsmTreeNode(
                 node_id=node_id,
@@ -805,12 +818,64 @@ def build_most_solution_tree(
                 status="best" if path in preferred else "pokonany",
                 score=score,
                 article_lines=lines,
-                cut_orders=tuple(jobs[i].job_id for i in cuts),
+                cut_orders=() if show_cut_blocks else tuple(jobs[i].job_id for i in cuts),
                 lower_bound=state["bound"],
                 mt_reference=show_mt and bool(path) and path == mt[: len(path)],
             )
         )
-    return nodes
+        if not show_cut_blocks:
+            continue
+        for i, (bound, limit) in cuts.items():
+            duration = jobs[i].machine_times[0]
+            partial = accumulated + charges[i]
+            remaining = sorted(charges.keys() - {i}, key=lambda j: jobs[j].job_id)
+            remaining_time = sum(jobs[j].machine_times[0] for j in remaining)
+            lines = [f"{duration_symbol}′={total:g}−{duration:g}={remaining_time:g}", ""]
+            bound_expression = f"LB={bound:g}"
+            if stages == 1:
+                lines[0] += f", {symbol}={accumulated:g}+{charges[i]:g}={partial:g}"
+                charges_after_cut = []
+                formulas = []
+                for j in remaining:
+                    job = jobs[j]
+                    penalty = job_penalty(job) if objective == "cost" else DelayPenalty()
+                    charge = penalty.charge(remaining_time, job.deadline)
+                    charges_after_cut.append(charge)
+                    difference = f"{remaining_time:g}−{job.deadline:g}"
+                    if penalty.grace_min:
+                        difference += f"−{penalty.grace_min:g}"
+                    if remaining_time < job.deadline + penalty.grace_min:
+                        difference = f"max({difference}; 0)"
+                    if penalty.rate_per_min != 1:
+                        difference = f"{penalty.rate_per_min:g}·({difference})"
+                    formulas.append(f"p({job.job_id})={difference}={charge:g}")
+                lines[1] = ", ".join(formulas)
+                if bound != partial:
+                    bound_expression = f"LB={partial:g}+{min(charges_after_cut):g}={bound:g}"
+            tied = round(bound, 9) == round(limit, 9)
+            relation = "=" if tied else ">"
+            reason = (
+                "remis celu i brak poprawy kryteriów dodatkowych"
+                if tied
+                else "ponad najlepszy wynik"
+            )
+            lines.append(f"{bound_expression}{relation}{limit:g} · {reason}")
+            cut_nodes.append(
+                EsmTreeNode(
+                    node_id=f"O{len(cut_nodes) + 1}",
+                    parent_id=node_id,
+                    edge_label=jobs[i].job_id,
+                    label=f"Odcięcie | {jobs[i].job_id}",
+                    details="\n".join(lines),
+                    depth=len(path) + 1,
+                    chosen=False,
+                    leaf=True,
+                    article_lines=tuple(lines),
+                    cut_reason=reason,
+                    lower_bound=bound,
+                )
+            )
+    return nodes + cut_nodes
 
 
 def esm_tree_counts(result: dict) -> dict[str, int | str]:

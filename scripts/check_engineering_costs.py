@@ -34,8 +34,8 @@ def main() -> None:
     windows = []
     original = module.GanttComparisonWindow
 
-    def capture(parent, results):
-        window = original(parent, results)
+    def capture(parent, results, **kwargs):
+        window = original(parent, results, **kwargs)
         window.withdraw()
         windows.append(window)
         return window
@@ -72,7 +72,7 @@ def main() -> None:
         with patch.object(module, "GanttComparisonWindow", capture):
             page.gantt_button.invoke()
             wait(lambda: bool(windows))
-        assert len(page.results) == 7 and len(windows[0].figures) == 2
+        assert len(page.results) == 8 and len(windows[0].results) == 4
         mopt = next(r for r in page.results if r["method"] == "MOPT")
         assert (mopt["total_tardiness_cost"], mopt["sto"]) == (110, 130)
         assert mopt["order"] == ["Z2", "Z3", "Z1", "Z4"]

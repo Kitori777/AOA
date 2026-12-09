@@ -43,8 +43,8 @@ def main() -> None:
             time.sleep(0.01)
         root.update_idletasks()
 
-    def capture(parent, results):
-        window = original(parent, results)
+    def capture(parent, results, **kwargs):
+        window = original(parent, results, **kwargs)
         window.withdraw()
         windows.append(window)
         return window
@@ -88,11 +88,11 @@ def main() -> None:
         with patch.object(module, "GanttComparisonWindow", capture):
             page.gantt_button.invoke()
             wait(lambda: bool(windows))
-        assert len(page.results) == 6 and len(windows[0].figures) == 2
-        for index, figure in enumerate(windows[0].figures, 1):
-            assert all("arkusz" in ax.get_title() for ax in figure.axes if ax.axison)
-            figure.savefig(output / f"gantt-{index}.png", dpi=120)
-            figure.savefig(output / f"gantt-{index}.svg")
+        assert len(page.results) == 6 and len(windows[0].results) == 4
+        figure = windows[0].figure
+        assert all("arkusz" in ax.get_title() for ax in figure.axes if ax.axison)
+        figure.savefig(output / "gantt.png", dpi=120)
+        figure.savefig(output / "gantt.svg")
 
         def tree_capture(_title, figure, note):
             assert "20%" in note and "arkusze: 2" in note

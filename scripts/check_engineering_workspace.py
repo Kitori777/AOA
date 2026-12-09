@@ -37,8 +37,8 @@ def main() -> None:
     original_grid = engineering_module.GanttComparisonWindow
     gantt_windows = []
 
-    def capture_grid(parent, results):
-        window = original_grid(parent, results)
+    def capture_grid(parent, results, **kwargs):
+        window = original_grid(parent, results, **kwargs)
         window.withdraw()
         gantt_windows.append(window)
         return window
@@ -70,7 +70,7 @@ def main() -> None:
         assert Path(page.path_var.get()).name == "esm_jobs.csv"
         assert not page.results
         page.preset_buttons["extra"].invoke()
-        assert sum(variable.get() for variable in page.method_vars.values()) == 3
+        assert sum(variable.get() for variable in page.method_vars.values()) == 4
         page.preset_buttons["all"].invoke()
         assert all(variable.get() for variable in page.method_vars.values())
         page.preset_buttons["basic"].invoke()
@@ -110,62 +110,49 @@ def main() -> None:
         ):
             page.export_results("comparison")
             blocked.assert_called_once()
-        assert [t.get_text() for t in gantt_windows[0].figures[0].axes[0].get_yticklabels()] == [
+        assert [t.get_text() for t in gantt_windows[0].figure.axes[0].get_yticklabels()] == [
             "M1",
             "M2",
             "M3",
         ]
         page.show_mopt_tree()
         assert len(captured) == 1
-        assert len(gantt_windows[0].figures) == 1
-        assert sum(axis.axison for axis in gantt_windows[0].figures[0].axes) == 4
+        assert sum(axis.axison for axis in gantt_windows[0].figure.axes) == 4
         # The real top-level canvas must fill a maximized-size window.
         first_window = gantt_windows[0]
         first_window.deiconify()
         first_window.geometry("1920x1000+0+0")
-        wait_until(lambda: first_window.canvases[0].get_tk_widget().winfo_width() > 1800)
-        canvas_widget = first_window.canvases[0].get_tk_widget()
+        wait_until(lambda: first_window.canvas.get_tk_widget().winfo_width() > 1800)
+        canvas_widget = first_window.canvas.get_tk_widget()
         wait_until(
-            lambda: abs(first_window.figures[0].bbox.width - canvas_widget.winfo_width()) < 2
+            lambda: abs(first_window.figure.bbox.width - canvas_widget.winfo_width()) < 2
         )
         assert canvas_widget.winfo_height() > 750
-        first_window._layout(0)
-        first_window.figures[0].savefig(output / "main-button-four-methods.png", dpi=100)
-        first_window.figures[0].savefig(output / "main-button-four-methods.svg")
+        first_window._layout()
+        first_window.figure.savefig(output / "main-button-four-methods.png", dpi=100)
+        first_window.figure.savefig(output / "main-button-four-methods.svg")
         first_window.withdraw()
-        # Changing checkboxes after computing four methods must compute the missing three.
-        for variable in page.method_vars.values():
-            variable.set(True)
-        previous_windows = len(gantt_windows)
-        page.gantt_button.invoke()
-        wait_until(lambda: len(gantt_windows) == previous_windows + 1)
-        all_window = gantt_windows[-1]
-        assert len(all_window.results) == 7 and len(all_window.figures) == 2
-        assert [sum(axis.axison for axis in figure.axes) for figure in all_window.figures] == [4, 3]
-        assert all_window.figures[0].axes[0].get_xlim() == all_window.figures[1].axes[0].get_xlim()
-        all_window.tabs.set("Metody 5-7")
-        all_window.deiconify()
-        all_window.geometry("1920x1000+0+0")
-        wait_until(lambda: all_window.canvases[1].get_tk_widget().winfo_width() > 1800)
-        all_window._layout(1)
-        all_window.figures[1].savefig(output / "main-button-seven-methods-page2.png", dpi=100)
-        all_window.figures[1].savefig(output / "main-button-seven-methods-page2.svg")
-        all_window.withdraw()
+        # Change the layout inside the same window and compute an unchecked method.
+        all_window = first_window
+        assert "MOST" not in {result["method"] for result in all_window.results}
+        for method, variable in all_window.method_vars.items():
+            variable.set(method in {"MT", "MOST"})
+        all_window.apply_button.invoke()
+        wait_until(lambda: {result["method"] for result in all_window.results} == {"MT", "MOST"})
+        assert sum(axis.axison for axis in all_window.figure.axes) == 2
+        assert "MOST" not in {result["method"] for result in page.results}
         with patch("AOA.gui.gantt_window.filedialog.askdirectory", return_value=str(qol_output)):
             all_window.export_button.invoke()
         bundles = list(qol_output.glob("esm_gantty_*"))
         latest = max(bundles)
-        assert len(list(latest.glob("*.png"))) == len(list(latest.glob("*.svg"))) == 2
-        with (
-            Image.open(latest / "gantty_01.png") as first,
-            Image.open(latest / "gantty_02.png") as second,
-        ):
-            assert first.size == second.size
+        assert len(list(latest.glob("*.png"))) == len(list(latest.glob("*.svg"))) == 1
+        with Image.open(latest / "gantty_01.png") as exported:
+            assert exported.width > exported.height
         assert all(path.stat().st_size > 1000 for path in latest.iterdir())
         before_failure = set(qol_output.iterdir())
         with (
             patch("AOA.gui.gantt_window.filedialog.askdirectory", return_value=str(qol_output)),
-            patch.object(all_window.figures[1], "savefig", side_effect=OSError("render test")),
+            patch.object(all_window.figure, "savefig", side_effect=OSError("render test")),
             patch("AOA.gui.gantt_window.messagebox.showerror") as export_error,
         ):
             all_window.export_all()
@@ -312,8 +299,8 @@ def main() -> None:
         print(
             "ENGINEERING_GUI_OK default=esm_jobs.csv 1/2/3_machines=OK button_calculates=OK "
             "manual_time_modes=2 unchanged_csv=OK stale_result=discarded paper3=1 fixture_8_machines=OK "
-            "advanced_methods=3 MAIN_BUTTON_2x2=OK MAIN_BUTTON_7_METHODS=OK resize_1920=OK theory_2x2=OK theory_modes=OK "
-            "presets=OK clipboard=OK csv_exports=OK export_pages=2 pending_path=blocked worker_failure=recovered render_failure=clean",
+            "advanced_methods=4 MAIN_BUTTON_2x2=OK selectable_methods=OK resize_1920=OK theory_2x2=OK theory_modes=OK "
+            "presets=OK clipboard=OK csv_exports=OK grid_export=OK pending_path=blocked worker_failure=recovered render_failure=clean",
             flush=True,
         )
     finally:

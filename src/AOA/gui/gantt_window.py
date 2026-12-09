@@ -1,7 +1,9 @@
-"""Resizable, paged 2 x 2 Gantt window for the engineering mode button."""
+"""Configurable 2 × 2 Gantt comparison for engineering mode."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,84 +15,124 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from AOA.config import BASE_DIR, DATA_DIR
 from AOA.core.esm_project import ESM_NOMINAL_METHODS
 from AOA.gui.engineering_charts import build_esm_gantt_grid_figure
+from AOA.gui.engineering_exports import METHOD_LABELS
 
 
 class GanttComparisonWindow(ctk.CTkToplevel):
-    def __init__(self, parent, results: list[dict]):
-        if not results:
-            raise ValueError("Brak wynikow do pokazania na Ganttach.")
+    def __init__(
+        self,
+        parent,
+        results: list[dict],
+        *,
+        methods: Sequence[str] = (),
+        load_methods: Callable[[list[str]], Future] | None = None,
+    ):
         super().__init__(parent)
-        self.title("Harmonogramy Gantta - wszystkie wybrane metody (2 x 2)")
+        self.title("Porównanie harmonogramów Gantta (2 × 2)")
         self.geometry("1280x860")
         self.minsize(900, 600)
-        by_method = {r["method"]: r for r in results}
-        self.results = [by_method[m] for m in ESM_NOMINAL_METHODS if m in by_method]
-        self.figures = []
-        self.canvases: list[FigureCanvasTkAgg] = []
-        self.toolbars: list[NavigationToolbar2Tk] = []
-        self._layout_timers: dict[int, str] = {}
+        self._by_method = {result["method"]: result for result in results}
+        self._load_methods = load_methods
+        self._future: Future | None = None
+        self._poll_timer = None
+        self._layout_timer = None
         self._closed = False
+        self.results = [self._by_method[m] for m in ESM_NOMINAL_METHODS if m in self._by_method][:4]
+        self.figure = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            header,
-            text=f"Wybrane metody: {len(self.results)} | do czterech Ganttow na zakladke | "
-            "wspolna skala i kolory zlecen",
-            font=("Segoe UI", 14, "bold"),
-            wraplength=780,
-            justify="left",
-        ).grid(row=0, column=0, sticky="w")
-        self.export_button = ctk.CTkButton(
-            header, text="Zapisz wszystkie Gantty", command=self.export_all
+        header.grid_columnconfigure(tuple(range(4)), weight=1)
+        ctk.CTkLabel(header, text="Metody na wykresie · wybierz od 1 do 4").grid(
+            row=0, column=0, columnspan=4, sticky="w"
         )
-        self.export_button.grid(row=0, column=1, padx=(10, 0))
-        self.tabs = ctk.CTkTabview(self, fg_color="#071019")
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
-        for start in range(0, len(self.results), 4):
-            group = self.results[start : start + 4]
-            name = f"Metody {start + 1}-{start + len(group)}"
-            frame = self.tabs.add(name)
-            frame.grid_columnconfigure(0, weight=1)
-            frame.grid_rowconfigure(1, weight=1)
-            toolbar_frame = ctk.CTkFrame(frame, fg_color="#071019")
-            toolbar_frame.grid(row=0, column=0, sticky="ew")
-            figure = build_esm_gantt_grid_figure(
-                group,
-                context_results=self.results,
-                title=f"Gantty - metody {start + 1}-{start + len(group)} z {len(self.results)}",
-            )
-            canvas = FigureCanvasTkAgg(figure, master=frame)
-            widget = canvas.get_tk_widget()
-            widget.configure(background="#071019", highlightthickness=0)
-            widget.grid(row=1, column=0, sticky="nsew")
-            toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
-            toolbar.update()
-            self.figures.append(figure)
-            self.canvases.append(canvas)
-            self.toolbars.append(toolbar)
-            index = len(self.canvases) - 1
-            # Keep Matplotlib's own Configure handler: it resizes the figure to
-            # the whole canvas. The extra handler only reflows text afterwards.
-            widget.bind(
-                "<Configure>", lambda _event, index=index: self._schedule_layout(index), add="+"
-            )
-            canvas.draw()
+        self.apply_button = ctk.CTkButton(header, text="Pokaż wybrane", command=self.apply_selection)
+        self.apply_button.grid(row=1, column=4, padx=(10, 0), pady=3, sticky="ew")
+        self.export_button = ctk.CTkButton(
+            header, text="Zapisz układ", command=self.export_all, state="disabled"
+        )
+        self.export_button.grid(row=2, column=4, padx=(10, 0), pady=3, sticky="ew")
+        selected = {result["method"] for result in self.results}
+        self.method_vars = {}
+        for index, method in enumerate(methods or tuple(self._by_method)):
+            variable = ctk.BooleanVar(value=method in selected)
+            self.method_vars[method] = variable
+            ctk.CTkCheckBox(
+                header, text=METHOD_LABELS[method], variable=variable
+            ).grid(row=1 + index // 4, column=index % 4, sticky="w", pady=3)
+
+        frame = ctk.CTkFrame(self, fg_color="#071019")
+        frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(1, weight=1)
+        self._chart_frame = frame
+        self._toolbar_frame = ctk.CTkFrame(frame, fg_color="#071019")
+        self._toolbar_frame.grid(row=0, column=0, sticky="ew")
+        self.canvas = None
+        self.toolbar = None
         ctk.CTkLabel(
             self,
-            text="Kazdy panel to osobna metoda. Czerwone obramowanie: opoznione zlecenie. "
-            "Linie kropkowane: terminy; przerywane: termin + tolerancja kary. Wykresy przedstawiaja harmonogram nominalny.",
-            wraplength=1150,
+            text="Czerwone obramowanie: opóźnienie. Linie kropkowane: terminy. "
+            "Linie przerywane: terminy z tolerancją kary.",
+            wraplength=1000,
             text_color="#cbd5e1",
-        ).grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 12))
-        self.export_status = ctk.StringVar(value="Eksport zapisze każdą zakładkę w PNG i SVG.")
+        ).grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 8))
+        self.export_status = ctk.StringVar(value="Wybierz metody i kliknij Pokaż wybrane.")
         ctk.CTkLabel(self, textvariable=self.export_status, anchor="w", wraplength=1100).grid(
             row=3, column=0, sticky="ew", padx=12, pady=(0, 8)
         )
+        if self.results:
+            self._draw_grid(list(selected))
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.lift()
+
+    def apply_selection(self) -> None:
+        methods = [method for method, variable in self.method_vars.items() if variable.get()]
+        if not 1 <= len(methods) <= 4:
+            self.export_status.set("Zaznacz od 1 do 4 metod.")
+            return
+        missing = [method for method in methods if method not in self._by_method]
+        if not missing:
+            self._draw_grid(methods)
+            return
+        if self._load_methods is None:
+            return
+        self._future = self._load_methods(missing)
+        self.apply_button.configure(state="disabled")
+        self.export_status.set("Obliczanie harmonogramów…")
+        self._poll_timer = self.after(60, lambda: self._poll_methods(methods))
+
+    def _poll_methods(self, methods: list[str]) -> None:
+        self._poll_timer = None
+        if not self._future.done():
+            self._poll_timer = self.after(60, lambda: self._poll_methods(methods))
+            return
+        try:
+            self._by_method.update((result["method"], result) for result in self._future.result())
+            self._draw_grid(methods)
+        except Exception as exc:
+            self.export_status.set(f"Nie udało się obliczyć harmonogramów. {exc}")
+        finally:
+            self._future = None
+            self.apply_button.configure(state="normal")
+
+    def _draw_grid(self, methods: list[str]) -> None:
+        self.results = [self._by_method[m] for m in ESM_NOMINAL_METHODS if m in methods]
+        if self.canvas is not None:
+            self.toolbar.destroy()
+            self.canvas.get_tk_widget().destroy()
+        self.figure = build_esm_gantt_grid_figure(self.results)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self._chart_frame)
+        widget = self.canvas.get_tk_widget()
+        widget.configure(background="#071019", highlightthickness=0)
+        widget.grid(row=1, column=0, sticky="nsew")
+        widget.bind("<Configure>", self._schedule_layout, add="+")
+        self.toolbar = NavigationToolbar2Tk(self.canvas, self._toolbar_frame)
+        self.toolbar.update()
+        self._layout()
+        self.export_button.configure(state="normal")
+        self.export_status.set("Układ można zapisać w PNG i SVG.")
 
     def export_all(self) -> None:
         selected = filedialog.askdirectory(
@@ -99,8 +141,6 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         if not selected:
             return
         self.export_button.configure(state="disabled")
-        original_sizes = [tuple(figure.get_size_inches()) for figure in self.figures]
-        export_size = max(original_sizes, key=lambda size: size[0] * size[1])
         written: list[Path] = []
         bundle: Path | None = None
         try:
@@ -113,11 +153,8 @@ class GanttComparisonWindow(ctk.CTkToplevel):
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             with TemporaryDirectory(prefix=".esm-gantty-", dir=directory) as temporary:
                 staging = Path(temporary)
-                for index, figure in enumerate(self.figures):
-                    figure.set_size_inches(export_size, forward=False)
-                    self._layout(index)
-                    for extension in ("png", "svg"):
-                        figure.savefig(staging / f"gantty_{index + 1:02d}.{extension}", dpi=150)
+                for extension in ("png", "svg"):
+                    self.figure.savefig(staging / f"gantty_01.{extension}", dpi=150)
                 candidate = directory / f"esm_gantty_{stamp}"
                 candidate.mkdir()
                 bundle = candidate
@@ -134,34 +171,27 @@ class GanttComparisonWindow(ctk.CTkToplevel):
             self.export_status.set("Eksport nie został ukończony.")
             messagebox.showerror("Eksport Ganttów", str(exc), parent=self)
         finally:
-            for index, (figure, size) in enumerate(zip(self.figures, original_sizes, strict=True)):
-                figure.set_size_inches(size, forward=False)
-                self._layout(index)
             self.export_button.configure(state="normal")
 
-    def _schedule_layout(self, index: int) -> None:
-        if self._closed:
-            return
-        previous = self._layout_timers.pop(index, None)
-        if previous is not None:
-            self.after_cancel(previous)
-        self._layout_timers[index] = self.after(100, lambda: self._layout(index))
+    def _schedule_layout(self, _event) -> None:
+        if self._layout_timer is not None:
+            self.after_cancel(self._layout_timer)
+        self._layout_timer = self.after(100, self._layout)
 
-    def _layout(self, index: int) -> None:
-        self._layout_timers.pop(index, None)
-        if self._closed:
-            return
-        self.figures[index].tight_layout(rect=(0, 0.055, 1, 0.95), h_pad=3, w_pad=2)
-        self.canvases[index].draw_idle()
+    def _layout(self) -> None:
+        if self._layout_timer is not None:
+            self.after_cancel(self._layout_timer)
+            self._layout_timer = None
+        self.figure.tight_layout(rect=(0, 0.055, 1, 0.95), h_pad=3, w_pad=2)
+        self.canvas.draw_idle()
 
     def destroy(self) -> None:
         if self._closed:
             return
         self._closed = True
-        for timer in self._layout_timers.values():
-            self.after_cancel(timer)
-        self._layout_timers.clear()
-        for figure in self.figures:
-            figure.canvas.toolbar = None
-            figure.clear()
+        for timer in (self._layout_timer, self._poll_timer):
+            if timer is not None:
+                self.after_cancel(timer)
+        if self._future is not None:
+            self._future.cancel()
         super().destroy()

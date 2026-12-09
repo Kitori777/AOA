@@ -15,6 +15,43 @@ from AOA.core.most import solve_most
 from AOA.gui.engineering_exports import EngineeringContext, comparison_rows
 
 
+@pytest.mark.parametrize(("example", "optimum"), [(1, 11), (2, 80), (3, 25), (4, 160)])
+@pytest.mark.parametrize("objective", ["sto", "cost"])
+def test_dylewski_handwritten_examples(example, optimum, objective):
+    source = Path("data/esm/article/dylewski") / f"Dylewski_1M_Przyklad_{example}.csv"
+    jobs = load_esm_jobs(source)
+    results = evaluate_esm_methods(jobs, ["MOPT", "MOST"], objective=objective)
+    prepared = results[0]["flowshop_solution"].source_jobs
+    metric = "total_tardiness_cost" if objective == "cost" else "sto"
+    exact = min(
+        evaluate_flowshop(order, n_machines=1, objective=objective)[metric]
+        for order in permutations(prepared)
+    )
+    assert exact == optimum
+    assert {result["method"] for result in results} == {"MOPT", "MOST"}
+    for result in results:
+        assert result[metric] == optimum
+        assert result["optimality_status"] == "OPTIMAL_CONFIRMED"
+
+
+def test_most_art3_w1_shows_cut_below_z5_for_z3():
+    path = next(Path("data/esm/article").rglob("*ART3_Przyklad_2_W1_koszt_160.csv"))
+    result = evaluate_esm_methods(load_esm_jobs(path), ["MOST"], objective="cost")[0]
+    solution = result["flowshop_solution"]
+    regular = build_most_solution_tree(solution)
+    detailed = build_most_solution_tree(solution, show_cut_blocks=True)
+    root = detailed[0]
+    z5 = next(node for node in detailed if node.parent_id == root.node_id and node.edge_label == "Z5")
+    cut = next(node for node in detailed if node.parent_id == z5.node_id and node.edge_label == "Z3")
+    assert cut.node_id.startswith("O") and cut.cut_reason
+    assert cut.article_lines[:2] == (
+        "S′=140−30=110, Kop=80+70=150",
+        "p(Z1)=110−30=80, p(Z2)=110−60=50, p(Z4)=110−80=30",
+    )
+    assert cut.article_lines[2].startswith("LB=150+30=180>160")
+    assert len(regular) == sum(node.node_id.startswith("B") for node in detailed)
+
+
 def test_most_esm_jobs_orders_by_reserve_but_cuts_by_actual_tardiness():
     jobs = load_esm_jobs("data/esm/esm_jobs.csv")
     results = {r["method"]: r for r in evaluate_esm_methods(jobs, ["MOST", "MOPT"])}
@@ -80,8 +117,15 @@ def test_most_art3_w2_shows_first_route_separately_from_verified_optimum():
     assert first[1].edge_label == "Z2"
     assert len(first) == 5
     assert first[-1].score == result["initial_objective"] == 350
-    assert "p(Z3)=260, r=40, q=300" in first[0].details
     assert result["total_tardiness_cost"] == 300
+    expected_root = (
+        "p(Z1)=170, r=10, q=180, p(Z2)=140, r=20, q=160, "
+        "p(Z3)=130·2=260, r=40, q=300, p(Z4)=120·2=240, r=30, q=270, "
+        "p(Z5)=80·4=320, r=60, q=380"
+    )
+    assert first[0].article_lines[1] == expected_root
+    detailed = build_most_solution_tree(solution, show_cut_blocks=True)
+    assert detailed[0].article_lines[1] == expected_root
     optimum = next(
         node for node in build_most_solution_tree(solution) if node.leaf and node.score == 300
     )

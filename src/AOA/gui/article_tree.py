@@ -46,7 +46,11 @@ def tree_branch_views(
     """Offer the first visible split as individually readable subtree views."""
     children: dict[str, list[EsmTreeNode]] = defaultdict(list)
     for node in nodes:
-        if node.status != "odrzucony" or node.mt_reference:
+        if (
+            node.status != "odrzucony"
+            or node.mt_reference
+            or (node.article_lines and node.cut_reason)
+        ):
             children[node.parent_id].append(node)
     split = next((node for node in nodes if len(children[node.node_id]) > 1), None)
     if split is None:
@@ -116,7 +120,11 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
                         result_lines[-1] = joined
                     else:
                         result_lines.append("   " + cut)
-            block = result_lines if node.leaf and result_lines else (first, *grouped, *result_lines)
+            block = (
+                result_lines
+                if node.leaf and result_lines and not node.cut_reason
+                else (first, *grouped, *result_lines)
+            )
             text = tuple(map(_formula, block))
         else:
             cut_notes = [
@@ -263,6 +271,8 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
         box_width = widths[node_id]
         left = x - box_width / 2
         outline = green if node.chosen else yellow if node.mt_reference else "black"
+        if node.cut_reason and article:
+            outline = red
         ax.add_patch(
             Rectangle(
                 (left, y - box_height),

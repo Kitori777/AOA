@@ -89,16 +89,14 @@ def main() -> None:
             page.most_tree_button.invoke()
             wait(lambda: show.called)
             title, figure, note = show.call_args.args
-            assert title == "Pierwsza ścieżka MOST" and "Pierwsza ścieżka: 4" in note
             assert figure.axes[0].get_title() == "Drzewo rozwiązania MOST"
             figure.savefig(output / "tree-most.png", dpi=110)
-            page.most_full_tree_button.invoke()
-            title, _, note = show.call_args.args
             assert title == "Drzewo MOST" and "Bloki przeszukania: 5" in note
         assert any(r["method"] == "MOST" and r["sto"] == 80 for r in page.results)
         w2 = next((DATA_DIR / "esm" / "article").rglob("*W2_koszt_300_zamiast_330.csv"))
         page.path_var.set(str(w2))
         page.load_selected_data()
+        assert page.objective_code() == "cost"
         page.method_checkboxes["MOST"].select()
         page.run_button.invoke()
         wait(lambda: bool(page.results))
@@ -113,12 +111,18 @@ def main() -> None:
         assert counts["MOST"] == ("11", "31")
         assert counts["MT"] == ("—", "—")
         with patch.object(page, "_show_figure") as show:
-            page.most_full_tree_button.invoke()
-            _, whole, _ = show.call_args.args
+            page.most_tree_button.invoke()
+            _, whole, note = show.call_args.args
+            assert "Kryterium: koszt opóźnień" in note
+            root_text = " ".join(text.get_text() for text in whole.axes[0].texts)
+            assert "p(z₃)=130·2=260, r=40, q=300" in root_text
+            assert "p(z₄)=120·2=240, r=30, q=270" in root_text
+            assert "p(z₅)=80·4=320, r=60, q=380" in root_text
             views = show.call_args.kwargs["branch_views"]
             detail = next(render() for label, render in views.items() if "→ Z2" in label)
-            assert detail.bbox.width < whole.bbox.width
-            assert len(detail.axes[0].patches) < len(whole.axes[0].patches)
+            detail_text = " ".join(text.get_text() for text in detail.axes[0].texts)
+            assert "(O" not in root_text and "(O" in detail_text
+            assert "LB=" in detail_text
             whole.savefig(output / "tree-most-art3-w2.png", dpi=90)
             detail.savefig(output / "tree-most-art3-w2-z2.png", dpi=110)
         page.path_var.set(str(DATA_DIR / "esm/esm_jobs.csv"))
