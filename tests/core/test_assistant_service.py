@@ -127,10 +127,11 @@ def test_alice_lists_capability_categories_for_short_question() -> None:
 
     answer, _hits, _from_airi = service.answer("Co umiesz")
 
-    assert "Tryb terminalowy ALICE" in answer
-    assert "Pliki i porzadek" in answer
-    assert "Release i QA" in answer
-    assert "Production Optimization" not in answer
+    assert "trybie inżynierskim ESM" in answer
+    assert "MOpt i MOST" in answer
+    assert "CSV" in answer
+    assert "Release" not in answer
+    assert "trening" not in answer
 
 
 def test_alice_explains_file_cleanup_category() -> None:

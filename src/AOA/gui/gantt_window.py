@@ -26,6 +26,7 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         *,
         methods: Sequence[str] = (),
         load_methods: Callable[[list[str]], Future] | None = None,
+        on_job: Callable[[str], None] | None = None,
     ):
         super().__init__(parent)
         self.title("Porównanie harmonogramów Gantta (2 × 2)")
@@ -33,6 +34,8 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         self.minsize(900, 600)
         self._by_method = {result["method"]: result for result in results}
         self._load_methods = load_methods
+        self._on_job = on_job
+        self._highlight = None
         self._future: Future | None = None
         self._poll_timer = None
         self._layout_timer = None
@@ -82,6 +85,11 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         ctk.CTkLabel(self, textvariable=self.export_status, anchor="w", wraplength=1100).grid(
             row=3, column=0, sticky="ew", padx=12, pady=(0, 8)
         )
+        if self._on_job is not None:
+            self.operation_status = ctk.StringVar(value="Najedź na operację. Kliknij, aby wyróżnić zlecenie.")
+            ctk.CTkLabel(self, textvariable=self.operation_status, anchor="w", wraplength=1100).grid(
+                row=4, column=0, sticky="ew", padx=12, pady=4
+            )
         if self.results:
             self._draw_grid(list(selected))
         self.protocol("WM_DELETE_WINDOW", self.destroy)
@@ -123,6 +131,9 @@ class GanttComparisonWindow(ctk.CTkToplevel):
             self.toolbar.destroy()
             self.canvas.get_tk_widget().destroy()
         self.figure = build_esm_gantt_grid_figure(self.results)
+        if self._on_job is not None:
+            for axis in self.figure.axes[1:len(self.results)]:
+                axis.sharex(self.figure.axes[0])
         self.canvas = FigureCanvasTkAgg(self.figure, master=self._chart_frame)
         widget = self.canvas.get_tk_widget()
         widget.configure(background="#071019", highlightthickness=0)
@@ -130,9 +141,53 @@ class GanttComparisonWindow(ctk.CTkToplevel):
         widget.bind("<Configure>", self._schedule_layout, add="+")
         self.toolbar = NavigationToolbar2Tk(self.canvas, self._toolbar_frame)
         self.toolbar.update()
+        if self._on_job is not None:
+            self.canvas.mpl_connect("motion_notify_event", self._inspect_operation)
+            self.canvas.mpl_connect("button_release_event", self._select_operation)
+            self.highlight_job(self._highlight)
         self._layout()
         self.export_button.configure(state="normal")
         self.export_status.set("Układ można zapisać w PNG i SVG.")
+
+    def highlight_job(self, job):
+        self._highlight = job
+        if self._on_job is None or self.figure is None:
+            return
+        for axis in self.figure.axes:
+            for bar in axis.patches:
+                if bar.get_gid():
+                    bar.set_alpha(1 if not job or bar.get_gid() == job else 0.26)
+        self.canvas.draw_idle()
+
+    def _operation_at(self, event):
+        axis = event.inaxes
+        if axis is None or not axis.axison:
+            return None
+        bar = next((p for p in axis.patches if p.get_gid() and p.contains(event)[0]), None)
+        if bar is None:
+            return None
+        result = self.results[self.figure.axes.index(axis)]
+        machine = round(bar.get_y() + bar.get_height() / 2)
+        name = axis.get_yticklabels()[machine].get_text()
+        return next((step for step in result["steps"] if str(step["job_id"]) == bar.get_gid()
+                     and f"M{step['machine_id']}" == name), None)
+
+    def _inspect_operation(self, event):
+        step = self._operation_at(event)
+        if step is None:
+            return
+        deadline = step.get("deadline", step.get("deadline_min"))
+        due = f"{deadline:g} min" if deadline is not None else "—"
+        self.operation_status.set(
+            f"{step['job_id']} · M{step['machine_id']} · Start: {step['start_time']:g} min · "
+            f"Koniec: {step['completion_time']:g} min · Termin: {due} · "
+            f"Kara: {step.get('tardiness_cost', 0):g} j.p."
+        )
+
+    def _select_operation(self, event):
+        if not self.toolbar.mode and (step := self._operation_at(event)):
+            job = str(step["job_id"])
+            self._on_job(None if job == self._highlight else job)
 
     def export_all(self) -> None:
         selected = filedialog.askdirectory(

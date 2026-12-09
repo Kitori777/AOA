@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import isfinite
 from pathlib import Path
@@ -320,6 +321,7 @@ def evaluate_esm_methods(
     time_mode: str | None = None,
     objective: str = "sto",
     epsilon_min: float = 10.0,
+    on_method: Callable[[str], None] | None = None,
 ) -> list[dict]:
     if not jobs:
         raise ValueError("Brak zlecen do obliczen.")
@@ -377,6 +379,7 @@ def evaluate_esm_methods(
         max_states=max_states,
         objective=objective,
         epsilon_min=epsilon_min,
+        on_method=on_method,
     )
     effective = esm_time_mode(jobs, n_machines, time_mode)
     for result in results:
@@ -482,6 +485,7 @@ def evaluate_flowshop_methods(
     max_states: int = 100_000,
     objective: str = "sto",
     epsilon_min: float = 10.0,
+    on_method: Callable[[str], None] | None = None,
 ) -> list[dict]:
     validate_flowshop(jobs, n_machines)
     validate_objective(objective)
@@ -501,10 +505,13 @@ def evaluate_flowshop_methods(
             epsilon_min=epsilon_min,
             time_limit_s=time_limit_s,
             max_states=max_states,
+            on_method=on_method,
         )
     results = []
     searches: list[FlowShopResult] = []
     for method in dict.fromkeys(selected_methods):
+        if on_method is not None:
+            on_method(method)
         started = perf_counter()
         if method in {"MOPT", "MOST"}:
             solve = solve_most if method == "MOST" else solve_flowshop

@@ -343,6 +343,7 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
                     edgecolor=color,
                     lw=0.85,
                     zorder=3,
+                    gid=f"tree-branch-{node_id}:{label}",
                 )
             )
             ax.text(

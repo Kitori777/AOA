@@ -596,6 +596,7 @@ class AOAAssistantPanel(ctk.CTkToplevel):
         start_autotour: Callable[[], None],
         current_page: Callable[[], str],
         run_app_task: Callable[[str], str] | None = None,
+        engineering_context: Callable[[], dict] | None = None,
     ) -> None:
         super().__init__(parent)
         self.navigate = navigate
@@ -603,6 +604,7 @@ class AOAAssistantPanel(ctk.CTkToplevel):
         self.start_autotour = start_autotour
         self.current_page = current_page
         self.run_app_task = run_app_task
+        self.engineering_context = engineering_context
         self.assistant = AssistantService()
         self._talk_after_ids: list[str] = []
         self.speech_service = AliceSpeechService()
@@ -804,6 +806,21 @@ class AOAAssistantPanel(ctk.CTkToplevel):
         self._set_busy(True)
         self._append_user(prompt)
         lower_prompt = prompt.lower()
+        active = self.current_page() == "EngineeringModePage"
+        context = self.engineering_context() if self.engineering_context and active else None
+        engineering = self.assistant.engineering.answer(prompt, active=active, context=context)
+        if engineering is not None:
+            response = engineering.text
+            if engineering.action:
+                instruction = response.split("\n", 1)[-1]
+                if self.operator_mode.get() and self.run_app_task:
+                    response = self.run_app_task(f"engineering:{engineering.action}")
+                else:
+                    response = instruction
+            self._append_assistant(response)
+            self._speak_async(response, local_only=True)
+            self._set_busy(False)
+            return
         if self.operator_mode.get():
             executed = self._run_operator_queue(lower_prompt)
             if executed is not None:
@@ -982,7 +999,7 @@ class AOAAssistantPanel(ctk.CTkToplevel):
         self.speech_service.stop()
         super().destroy()
 
-    def _speak_async(self, text: str) -> None:
+    def _speak_async(self, text: str, *, local_only: bool = False) -> None:
         if not self.voice_enabled.get():
             self._set_talking(False)
             return
@@ -992,7 +1009,7 @@ class AOAAssistantPanel(ctk.CTkToplevel):
             return
         speech_request = SpeechRequest(
             text=speech,
-            engine=self.voice_engine.get(),
+            engine="Windows" if local_only else self.voice_engine.get(),
             voice_name=self.voice_choice.get(),
             rate=int(round(float(self.voice_rate.get()))),
             volume=int(round(float(self.voice_volume.get()))),

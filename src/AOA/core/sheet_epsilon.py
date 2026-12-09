@@ -7,7 +7,7 @@ backward block numbering. No dominance across different sheet reserves is used.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from math import ceil, isfinite
 from time import perf_counter
 
@@ -72,6 +72,7 @@ def evaluate_sheet_methods(
     epsilon_min: float = 10.0,
     time_limit_s: float = 10.0,
     max_states: int = 100_000,
+    on_method: Callable[[str], None] | None = None,
 ) -> list[dict]:
     validate_flowshop(jobs, n_machines)
     areas = validate_sheet_jobs(jobs, epsilon_min)
@@ -79,6 +80,8 @@ def evaluate_sheet_methods(
         raise ValueError(
             "W trybie Odpad arkuszy odznacz Robust Monte Carlo: limit ε dotyczy harmonogramu deterministycznego."
         )
+    if on_method is not None:
+        on_method("STO_MIN")
     started = perf_counter()
     baseline = solve_flowshop(
         jobs,
@@ -281,6 +284,8 @@ def evaluate_sheet_methods(
 
     results = []
     for method in dict.fromkeys(methods):
+        if on_method is not None:
+            on_method(method)
         if method == "MOPT":
             result = dict(best)
             result["flowshop_solution"] = solved

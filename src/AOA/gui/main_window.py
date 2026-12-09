@@ -562,6 +562,7 @@ class App(ctk.CTk):
             start_autotour=self.start_autotour,
             current_page=lambda: self.active_page,
             run_app_task=self._run_assistant_task,
+            engineering_context=self._alice_engineering_context,
         )
         self._assistant_ready = True
 
@@ -849,8 +850,18 @@ class App(ctk.CTk):
         page.train()
         return "Uruchomilam trening w Main dla aktualnie zaznaczonych modeli."
 
+    def _alice_engineering_context(self) -> dict:
+        page = self.pages.get("EngineeringModePage")
+        return page.alice_context() if isinstance(page, EngineeringModePage) else {}
+
     def _run_assistant_task(self, task_name: str) -> str:
         try:
+            if task_name.startswith("engineering:"):
+                page = self.pages.get("EngineeringModePage")
+                if not isinstance(page, EngineeringModePage):
+                    return "Tryb inżynierski jest obecnie niedostępny."
+                self.show("EngineeringModePage")
+                return page.alice_action(task_name.removeprefix("engineering:"))
             if task_name == "queue:open":
                 self.show("QueueDashboardPage")
                 return "Otworzylam Auto Queue z rankingiem modeli i ostatnim harmonogramem."

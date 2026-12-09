@@ -104,7 +104,7 @@ def _draw_gantt(
                 alpha=0.8,
             )
         for left, right in processing:
-            axis.barh(
+            operation = axis.barh(
                 y,
                 right - left,
                 left=left,
@@ -112,7 +112,8 @@ def _draw_gantt(
                 color=color,
                 edgecolor="#ef4444" if float(row["tardiness"]) > 0 else "#e5eef9",
                 linewidth=2 if float(row["tardiness"]) > 0 else 1,
-            )
+            ).patches[0]
+            operation.set_gid(str(row["job_id"]))
         left, right = max(processing, key=lambda segment: segment[1] - segment[0])
         axis.text(
             (left + right) / 2,

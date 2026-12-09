@@ -5,6 +5,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
+from queue import Empty, SimpleQueue
 from time import perf_counter
 from tkinter import TclError, filedialog, messagebox, ttk
 
@@ -23,6 +24,7 @@ from AOA.core.esm_costs import (
     DelayPenalty,
     cost_parameters,
     job_penalty,
+    objective_value,
     with_job_penalties,
 )
 from AOA.core.esm_project import (
@@ -47,6 +49,8 @@ from AOA.core.sheet_waste import waste_description
 from AOA.gui.article_tree import build_article_tree_figure, tree_branch_views
 from AOA.gui.engineering_charts import build_mopt_tree_figure
 from AOA.gui.engineering_cost_editor import EngineeringCostEditor
+from AOA.gui.engineering_csv_editor import EngineeringCsvEditor
+from AOA.gui.engineering_experimental import ExperimentalEngineering, import_error, ranking_note
 from AOA.gui.engineering_exports import (
     METHOD_LABELS,
     EngineeringContext,
@@ -91,6 +95,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self.objective_var = ctk.StringVar(value=OBJECTIVES["sto"])
         self.epsilon_var = ctk.StringVar(value="10")
         self.cost_editor: EngineeringCostEditor | None = None
+        self.csv_editor: EngineeringCsvEditor | None = None
         self.whatif_window = None
         self.model_var = ctk.StringVar(value="Model: przeplyw M1 -> M2 -> M3")
         self.status_var = ctk.StringVar(value="Gotowe. Wczytaj przyklad ESM i uruchom obliczenia.")
@@ -117,6 +122,8 @@ class EngineeringModePage(ctk.CTkFrame):
         self._run_context: EngineeringContext | None = None
         self._analysis_started = 0.0
         self._poll_timer: str | None = None
+        self._running_method = None
+        self._method_progress = SimpleQueue()
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -129,6 +136,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self._build_methods()
         self._build_charts()
         self._build_results()
+        self.experimental = ExperimentalEngineering(self, self._header, self._source, self._export_actions)
         self._path_trace = self.path_var.trace_add("write", self._source_path_changed)
         self.after(50, self.load_default_data)
 
@@ -157,6 +165,7 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def _build_header(self) -> None:
         header = ctk.CTkFrame(self.page, corner_radius=16, fg_color="#0f1d2b")
+        self._header = header
         header.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 7))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
@@ -183,21 +192,26 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def _build_source(self) -> None:
         card = ctk.CTkFrame(self.page, corner_radius=14, fg_color=COLORS["surface"])
+        self._source = card
         card.grid(row=1, column=0, sticky="ew", padx=18, pady=7)
         card.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(card, text="1. Dane projektu", font=("Segoe UI", 16, "bold")).grid(
-            row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(12, 6)
+            row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 6)
         )
-        ctk.CTkLabel(card, text="Przyklad:", text_color=COLORS["text_muted"]).grid(
-            row=1, column=0, sticky="w", padx=(14, 6), pady=6
-        )
+        ctk.CTkButton(
+            card, text="Nowy CSV…", command=self.create_csv, width=108,
+            fg_color="transparent", border_width=1, border_color="#37536c",
+        ).grid(row=0, column=2, sticky="e", padx=14, pady=(12, 6))
+        self.scenario_label = ctk.CTkLabel(card, text="Przyklad:", text_color=COLORS["text_muted"])
+        self.scenario_label.grid(row=1, column=0, sticky="w", padx=(14, 6), pady=6)
         scenario_values = list(self.scenario_paths) or [self.scenario_var.get()]
-        ctk.CTkOptionMenu(
+        self.scenario_menu = ctk.CTkOptionMenu(
             card,
             variable=self.scenario_var,
             values=scenario_values,
             command=self.select_scenario,
-        ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(6, 14), pady=6)
+        )
+        self.scenario_menu.grid(row=1, column=1, columnspan=2, sticky="ew", padx=(6, 14), pady=6)
         ctk.CTkButton(card, text="Wybierz CSV", command=self.choose_file, width=115).grid(
             row=2, column=0, padx=(14, 6), pady=6
         )
@@ -462,6 +476,10 @@ class EngineeringModePage(ctk.CTkFrame):
         from AOA.gui.engineering_scenarios import EngineeringScenariosWindow
 
         if self.whatif_window is not None and self.whatif_window.winfo_exists():
+            if self.whatif_window.experimental != self.experimental.enabled.get():
+                self.whatif_window.destroy()
+                self.whatif_window = None
+        if self.whatif_window is not None and self.whatif_window.winfo_exists():
             self.status_var.set(
                 "Okno co jeśli zachowuje kopię danych z chwili otwarcia. Zamknij je i otwórz ponownie, aby pobrać nowe dane."
             )
@@ -486,7 +504,10 @@ class EngineeringModePage(ctk.CTkFrame):
                 epsilon_min=self.epsilon_value(),
                 component_case=case,
                 source_label=Path(self.path_var.get()).name,
+                **({"experimental": True} if self.experimental.enabled.get() else {}),
             )
+            if self.experimental.enabled.get():
+                self.experimental.watch(self.whatif_window, self.experimental.context.get())
         except (OSError, ValueError) as exc:
             self.status_var.set(f"Nie otwarto analizy co jeśli: {exc}")
 
@@ -513,11 +534,14 @@ class EngineeringModePage(ctk.CTkFrame):
                 "p90_cost",
                 "time",
                 "proof",
+                "value",
+                "delta",
             ),
             show="headings",
             height=7,
             style="Esm.Treeview",
         )
+        self.result_tree.configure(displaycolumns=self.result_tree["columns"][:-2])
         headings = (
             ("rank", "Miejsce", 75),
             ("method", "Metoda", 120),
@@ -532,6 +556,8 @@ class EngineeringModePage(ctk.CTkFrame):
             ("p90_cost", "P90 kosztu [j.p.]", 130),
             ("time", "Obliczenia [s]", 110),
             ("proof", "Optimum", 160),
+            ("value", "Wartość celu", 140),
+            ("delta", "Względem lidera", 305),
         )
         for name, title, width in headings:
             self.result_tree.heading(name, text=title)
@@ -554,6 +580,7 @@ class EngineeringModePage(ctk.CTkFrame):
         )
         self.summary.configure(state="disabled")
         actions = ctk.CTkFrame(card, fg_color="transparent")
+        self._export_actions = actions
         actions.grid(row=4, column=0, sticky="ew", padx=10, pady=6)
         actions.grid_columnconfigure((0, 1, 2), weight=1)
         self.export_buttons = []
@@ -601,6 +628,69 @@ class EngineeringModePage(ctk.CTkFrame):
             self.production_tree.column(key, width=140, anchor="center")
         self.production_tree.grid(row=6, column=0, sticky="ew", padx=14, pady=(0, 12))
 
+    def create_csv(self) -> None:
+        if self.csv_editor is not None and self.csv_editor.winfo_exists():
+            self.csv_editor.lift()
+            return
+        self.csv_editor = EngineeringCsvEditor(self, self._open_csv)
+
+    def alice_context(self) -> dict:
+        dirty = self._source_dirty
+        if self.results and not dirty:
+            try:
+                self._current_result_context()
+            except (OSError, ValueError):
+                dirty = True
+        return {
+            "source": Path(self.path_var.get()).name,
+            "machines": self.machine_var.get(),
+            "jobs": len(self.jobs),
+            "objective": self.objective_code(),
+            "generation": self._generation,
+            "results": self.results,
+            "dirty": dirty,
+            "busy": self._future is not None,
+        }
+
+    def alice_action(self, name: str) -> str:
+        if name == "csv":
+            self.create_csv()
+            return "Edytor Nowy CSV jest otwarty. Wprowadź zlecenia i wybierz Zapisz i wczytaj CSV."
+        if name == "load":
+            self.choose_file()
+            return self.status_var.get()
+        if name == "audit":
+            if not self.experimental.enabled.get():
+                self.experimental.switch.toggle()
+            return "Tryb eksperymentalny jest włączony."
+        if name not in {"run", "run_most", "run_mopt", "gantt", "mopt", "most", "scenario"}:
+            return "Nie rozpoznaję tej operacji w trybie inżynierskim."
+        if not self._source_ready():
+            return self.status_var.get()
+        if self._future is not None:
+            return "Obliczenia już trwają. Poczekaj na wynik i ponów polecenie."
+        if name in {"most", "run_most"} and self.most_tree_button.cget("state") == "disabled":
+            return MOST_REQUIREMENTS
+        if name.startswith("run"):
+            method = {"run_most": "MOST", "run_mopt": "MOPT"}.get(name)
+            self.run_analysis(required_method=method)
+            return self.status_var.get()
+        if name == "scenario":
+            self.show_scenarios()
+            return ("Okno Co jeśli jest otwarte." if self.whatif_window and self.whatif_window.winfo_exists()
+                    else self.status_var.get())
+        actions = {"gantt": self.show_gantt, "mopt": self.show_mopt_tree, "most": self.show_most_tree}
+        actions[name]()
+        if self._future is not None:
+            return "Najpierw liczę wyniki. Widok otworzy się po zakończeniu obliczeń."
+        return {"gantt": "Widok Gantta został wywołany.", "mopt": "Widok drzewa MOpt został wywołany.",
+                "most": "Widok drzewa MOST został wywołany."}[name]
+
+    def _open_csv(self, path: str | Path) -> None:
+        self.scenario_var.set("Własny plik CSV")
+        self.path_var.set(str(path))
+        self.load_selected_data()
+
     def choose_file(self) -> None:
         selected = filedialog.askopenfilename(
             title="Wybierz dane ESM",
@@ -608,9 +698,7 @@ class EngineeringModePage(ctk.CTkFrame):
             filetypes=[("CSV", "*.csv")],
         )
         if selected:
-            self.scenario_var.set("Wlasny plik CSV")
-            self.path_var.set(selected)
-            self.load_selected_data()
+            self._open_csv(selected)
 
     def select_scenario(self, label: str) -> None:
         path = self.scenario_paths.get(label)
@@ -803,7 +891,8 @@ class EngineeringModePage(ctk.CTkFrame):
             )
             self.status_var.set("Nie udalo sie wczytac danych ESM.")
             if show_error:
-                messagebox.showerror("Dane ESM", str(exc))
+                messagebox.showerror("Dane ESM", import_error(self.path_var.get(), exc)
+                                     if self.experimental.enabled.get() else str(exc))
 
     def _clear_results(self) -> None:
         self.results = []
@@ -938,6 +1027,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 time_mode=self.time_mode_code(),
                 objective=self.objective_code(),
                 epsilon_min=self.epsilon_value(),
+                **({"on_method": self._method_progress.put} if self.experimental.enabled.get() else {}),
             )
             self.status_var.set(
                 "Obliczanie w tle. MOpt i MOST: do 10 s / 100 000 stanów na metodę."
@@ -954,13 +1044,22 @@ class EngineeringModePage(ctk.CTkFrame):
         if future is None:
             return
         if not future.done():
-            self.activity_var.set(
+            while True:
+                try:
+                    self._running_method = self._method_progress.get_nowait()
+                except Empty:
+                    break
+            title = METHOD_LABELS.get(self._running_method, "Wyznaczanie minimum STO")
+            phase = f"{title} · " if self.experimental.enabled.get() and self._running_method else ""
+            self.activity_var.set(phase +
                 f"Obliczenia trwają: {perf_counter() - self._analysis_started:.1f} s — "
                 "okno pozostaje aktywne."
             )
             self._poll_timer = self.after(60, lambda: self._poll_analysis(generation, then))
             return
         self._future = None
+        self._running_method = None
+        self._method_progress = SimpleQueue()
         self._set_busy(False)
         if generation != self._generation:
             self.status_var.set("Pominieto poprzedni wynik po zmianie danych lub liczby maszyn.")
@@ -982,43 +1081,7 @@ class EngineeringModePage(ctk.CTkFrame):
         try:
             self.results = future.result()
             self._result_context = self._run_context
-            for index, result in enumerate(self.results, start=1):
-                risk = result.get("risk_validation_summary", result.get("risk_summary", {}))
-                counts = esm_tree_counts(result)
-                iid = self.result_tree.insert(
-                    "",
-                    "end",
-                    values=(
-                        index,
-                        METHOD_LABELS[result["method"]],
-                        counts.get("liscie", "—"),
-                        counts.get("etykiety_galezi", "—"),
-                        " -> ".join(result["order"]),
-                        f"{result['sto']:g}",
-                        f"{result['total_tardiness_cost']:.2f}",
-                        f"{result['completion_total']:g}",
-                        (
-                            f"{result['sheet_waste_pct']:g}% / {result['sheets_used']} ark."
-                            if "sheet_waste_pct" in result
-                            else f"{result.get('total_waste_kg', 0):.2f}"
-                        ),
-                        f"{risk['p90_makespan_min']:.2f}" if risk.get("available") else "-",
-                        f"{risk['p90_tardiness_cost']:.2f}"
-                        if risk.get("available") and "p90_tardiness_cost" in risk
-                        else "-",
-                        f"{result['elapsed_s']:.3f}" if "elapsed_s" in result else "-",
-                        {
-                            "OPTIMAL_CONFIRMED": "potwierdzone",
-                            "GAP_TO_OPTIMUM": "gorszy wynik",
-                            "BEST_KNOWN": "niepotwierdzone",
-                            "CANDIDATE": "kandydat",
-                            "PARTIAL_PLAN": "plan niepelny",
-                            "OUTSIDE_STO_LIMIT": "poza limitem STO",
-                            "RISK_ASSESSED": "ocena ryzyka",
-                        }.get(result.get("optimality_status", ""), "-"),
-                    ),
-                )
-                self.result_by_iid[iid] = result
+            self._render_result_rows()
             best = self.results[0]
             first_iid = next(iter(self.result_by_iid), "")
             if first_iid:
@@ -1033,6 +1096,54 @@ class EngineeringModePage(ctk.CTkFrame):
             self._clear_results()
             messagebox.showerror("Obliczenia ESM", str(exc))
             self.status_var.set("Obliczenia nie zostaly wykonane.")
+
+    def _render_result_rows(self) -> None:
+        previous = self._selected_result() if self.results else None
+        self._replace_rows(self.result_tree, [])
+        self.result_by_iid.clear()
+        for index, result in enumerate(self.results, start=1):
+            risk = result.get("risk_validation_summary", result.get("risk_summary", {}))
+            counts = esm_tree_counts(result)
+            iid = self.result_tree.insert(
+                "",
+                "end",
+                values=(
+                    index,
+                    METHOD_LABELS[result["method"]],
+                    counts.get("liscie", "—"),
+                    counts.get("etykiety_galezi", "—"),
+                    " -> ".join(result["order"]),
+                    f"{result['sto']:g}",
+                    f"{result['total_tardiness_cost']:.2f}",
+                    f"{result['completion_total']:g}",
+                    (
+                        f"{result['sheet_waste_pct']:g}% / {result['sheets_used']} ark."
+                        if "sheet_waste_pct" in result
+                        else f"{result.get('total_waste_kg', 0):.2f}"
+                    ),
+                    f"{risk['p90_makespan_min']:.2f}" if risk.get("available") else "-",
+                    f"{risk['p90_tardiness_cost']:.2f}"
+                    if risk.get("available") and "p90_tardiness_cost" in risk
+                    else "-",
+                    f"{result['elapsed_s']:.3f}" if "elapsed_s" in result else "-",
+                    {
+                        "OPTIMAL_CONFIRMED": "potwierdzone",
+                        "GAP_TO_OPTIMUM": "gorszy wynik",
+                        "BEST_KNOWN": "niepotwierdzone",
+                        "CANDIDATE": "kandydat",
+                        "PARTIAL_PLAN": "plan niepelny",
+                        "OUTSIDE_STO_LIMIT": "poza limitem STO",
+                        "RISK_ASSESSED": "ocena ryzyka",
+                    }.get(result.get("optimality_status", ""), "-"),
+                    f"{objective_value(result):g}",
+                    ranking_note(result, self.results[0]) if self.experimental.enabled.get() else "",
+                ),
+            )
+            self.result_by_iid[iid] = result
+        for iid, result in self.result_by_iid.items():
+            if result is previous:
+                self.result_tree.selection_set(iid)
+                break
 
     def show_mopt_tree(self) -> None:
         try:
@@ -1067,6 +1178,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 + " Zielony wskazuje MOpt, także na wspólnych odcinkach z MT. "
                 "Czerwony wskazuje pozostałe gałęzie, a przekreślenie oznacza odcięcie.",
                 branch_views=tree_branch_views(nodes, build_mopt_tree_figure),
+                **({"inspection": (mopt, nodes)} if self.experimental.enabled.get() else {}),
             )
         except Exception as exc:
             messagebox.showerror("Drzewo MOpt", str(exc))
@@ -1103,24 +1215,28 @@ class EngineeringModePage(ctk.CTkFrame):
                 + "Zielony: MOST. Żółty: fragment MT. Czerwone bloki O podają powód odcięcia."
                 + (" Wybierz gałąź, aby odczytać bloki odcięć." if compact else ""),
                 branch_views=views,
+                **({"inspection": (result, detail_nodes)} if self.experimental.enabled.get() else {}),
             )
         except Exception as exc:
             messagebox.showerror("Drzewo MOST", str(exc))
 
-    def show_gantt(self) -> None:
+    def show_gantt(self, *, focus_method=None) -> None:
         try:
             if not self._source_ready():
                 return
             selected = [method for method in ESM_NOMINAL_METHODS if self.method_vars[method].get()]
             available = {result["method"]: result for result in self.results}
             if any(method not in available for method in selected):
-                self.run_analysis(then=self.show_gantt)
+                self.run_analysis(then=lambda: self.show_gantt(focus_method=focus_method))
                 return
             methods = [
                 method
                 for method in ESM_NOMINAL_METHODS
                 if self.method_checkboxes[method].cget("state") != "disabled"
             ]
+            experimental = self.experimental.enabled.get()
+            if experimental and focus_method in available:
+                selected = [focus_method, *(m for m in selected if m != focus_method)][:4]
             jobs = list(self.jobs)
             options = {
                 "n_machines": int(self.machine_var.get()),
@@ -1132,10 +1248,14 @@ class EngineeringModePage(ctk.CTkFrame):
                 self,
                 [available[method] for method in selected],
                 methods=methods,
+                **({"on_job": self.experimental.highlight} if experimental else {}),
                 load_methods=lambda missing: self._executor.submit(
                     evaluate_esm_methods, jobs, missing, **options
                 ),
             )
+            if experimental:
+                self.experimental.watch(self.gantt_window, self.experimental.context.get())
+                self.gantt_window.highlight_job(self.experimental.highlighted_job)
         except Exception as exc:
             messagebox.showerror("Wykres Gantta", str(exc))
 
@@ -1146,6 +1266,7 @@ class EngineeringModePage(ctk.CTkFrame):
         note: str,
         *,
         branch_views: dict[str, Callable[[], Figure]] | None = None,
+        inspection=None,
     ) -> None:
         window = ctk.CTkToplevel(self)
         window.title(title)
@@ -1259,6 +1380,11 @@ class EngineeringModePage(ctk.CTkFrame):
                 fit_chart()
 
         initial_fit = scroller.bind("<Configure>", fit_initial_view, add="+")
+        if inspection is not None:
+            result, nodes = inspection
+            self.experimental.add_tree_inspector(
+                window, plot, scroller, canvas, lambda: figure, resize_chart, result, nodes
+            )
         dragging = False
 
         def start_drag(event) -> None:
@@ -1359,7 +1485,8 @@ class EngineeringModePage(ctk.CTkFrame):
             )
             if "search_states" in result:
                 lines.append(
-                    f"MOpt: {result['search_states']} stanow, {result['search_pruned']} odciec; "
+                    f"{METHOD_LABELS[result['method']] if self.experimental.enabled.get() else 'MOpt'}: "
+                    f"{result['search_states']} stanow, {result['search_pruned']} odciec; "
                     f"{result['elapsed_s']:.3f} s. {result.get('search_stop_reason', '')}"
                 )
             lines.append(
@@ -1402,6 +1529,9 @@ class EngineeringModePage(ctk.CTkFrame):
             lines.append(f"Niezaplanowane zlecenia: {unscheduled}.")
             if result.get("blocked_jobs"):
                 lines.append("Brak kompletu komponentow: " + ", ".join(result["blocked_jobs"]))
+        if self.experimental.enabled.get():
+            lines.extend(self.experimental.result_details(result))
+            self.experimental.update_result()
         lines.extend(f"Uwaga: {warning}" for warning in warnings)
         self._set_summary("\n".join(lines))
 

@@ -13,6 +13,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from AOA.config import DOCS_DIR, RESOURCE_ROOT
+from AOA.core.alice_engineering import EngineeringConversation
 from AOA.core.mh_models import get_mh_model_specs
 from AOA.core.ml_models import get_ml_model_specs
 from AOA.core.release_segments import (
@@ -275,11 +276,15 @@ class AssistantService:
     def __init__(self) -> None:
         self.kb = AssistantKnowledgeBase()
         self.airi = AIRIAdapter()
+        self.engineering = EngineeringConversation()
 
     def answer(
         self, question: str, profile: str = "normal"
     ) -> tuple[str, list[RetrievedChunk], bool]:
         q = question.lower().strip()
+        if engineering := self.engineering.answer(question):
+            message = engineering.text.split("\n", 1)[-1] if engineering.action else engineering.text
+            return message, [], False
         casual_answer = self._casual_playbook(q)
         if casual_answer is not None:
             return self._finalize_answer(casual_answer, q, profile), [], False

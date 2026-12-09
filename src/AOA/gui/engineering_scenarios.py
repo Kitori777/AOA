@@ -429,6 +429,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         component_case=None,
         source_label="",
         teaching_key="",
+        experimental=False,
     ):
         super().__init__(parent)
         self.title("Praca inżynierska — Co jeśli i dlaczego")
@@ -442,6 +443,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self.n_machines = n_machines
         self.time_mode = time_mode
         self.teaching_key = teaching_key
+        self.experimental = experimental
         self.teaching_windows: dict[str, EngineeringScenariosWindow] = {}
         self.study_result: EventInteractionComparison | MethodSweepComparison | None = None
         self.presets = {s.name: s for s in build_scenario_presets(jobs, component_case)}
@@ -674,6 +676,9 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             row=4, column=5, padx=5
         )
         self.events_var = ctk.StringVar()
+        if self.experimental:
+            self._build_experimental_controls(card)
+            return
         ctk.CTkLabel(
             card, textvariable=self.events_var, anchor="w", justify="left", wraplength=1170
         ).grid(row=5, column=0, columnspan=5, sticky="ew", padx=12, pady=3)
@@ -706,6 +711,63 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
         self._track(
             ctk.CTkButton(actions, text="Wrażliwość na wartości", command=self.run_sweep)
         ).pack(side="left", padx=5)
+
+    def _build_experimental_controls(self, card):
+        events = ctk.CTkFrame(card, fg_color="transparent")
+        events.grid(row=5, column=0, columnspan=6, sticky="ew", padx=8, pady=4)
+        events.grid_columnconfigure(0, weight=1)
+        self.events_tree = ttk.Treeview(events, columns=("event", "target", "value"), show="headings", height=3)
+        for column, title, width in (("event", "Zdarzenie", 260), ("target", "Dotyczy", 150), ("value", "Wartość", 120)):
+            self.events_tree.heading(column, text=title)
+            self.events_tree.column(column, width=width)
+        self.events_tree.grid(row=0, column=0, rowspan=3, sticky="nsew")
+        scroller = ttk.Scrollbar(events, orient="vertical", command=self.events_tree.yview)
+        self.events_tree.configure(yscrollcommand=scroller.set)
+        scroller.grid(row=0, column=1, rowspan=3, sticky="ns")
+        self.events_tree.bind("<<TreeviewSelect>>", self._edit_selected_event)
+        for row, (label, action) in enumerate((
+            ("Zapisz w zaznaczonym", self._save_selected_event),
+            ("Usuń zaznaczone", self._remove_selected_event),
+        )):
+            self._track(ctk.CTkButton(events, text=label, command=action)).grid(
+                row=row, column=2, sticky="ew", padx=6, pady=3
+            )
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.grid(row=6, column=0, columnspan=6, sticky="ew", padx=8, pady=6)
+        self._track(ctk.CTkButton(actions, text="Oblicz wariant", command=self.run_one, fg_color="#0f766e")).pack(side="left", padx=5)
+        advanced = ctk.CTkFrame(card, fg_color="transparent")
+        advanced.grid(row=7, column=0, columnspan=6, sticky="ew", padx=8, pady=6)
+        advanced.grid_remove()
+        def toggle():
+            if advanced.winfo_manager():
+                advanced.grid_remove()
+            else:
+                advanced.grid()
+        ctk.CTkButton(actions, text="Analizy zaawansowane", command=toggle).pack(side="left", padx=5)
+        for label, callback in (
+            ("Wszystkie przyczyny", self.run_all), ("Porównaj algorytmy", self.run_methods),
+            ("Rozłóż przyczyny", self.run_steps), ("Eksperymenty", lambda: self.tabs.set("Eksperymenty")),
+        ):
+            self._track(ctk.CTkButton(advanced, text=label, command=callback)).pack(side="left", padx=4)
+        self._track(ctk.CTkEntry(advanced, textvariable=self.sweep_var, width=135)).pack(side="left", padx=4)
+        self._track(ctk.CTkButton(advanced, text="Wrażliwość", command=self.run_sweep)).pack(side="left", padx=4)
+
+    def _edit_selected_event(self, _event=None):
+        if self.future is None and self.events_tree.selection():
+            self._load_event_form(self.events[int(self.events_tree.selection()[0])])
+
+    def _save_selected_event(self):
+        if self.events_tree.selection():
+            try:
+                self.events[int(self.events_tree.selection()[0])] = self._event_from_form()
+                self._events_changed()
+            except ValueError as exc:
+                self.status_var.set(str(exc))
+
+    def _remove_selected_event(self):
+        if self.events_tree.selection():
+            del self.events[int(self.events_tree.selection()[0])]
+            self._events_changed()
 
     def _kind(self):
         return next(k for k, spec in SCENARIO_KINDS.items() if spec.label == self.kind_var.get())
@@ -827,6 +889,17 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             self._events_changed()
 
     def _events_changed(self):
+        if self.experimental:
+            self.events_tree.delete(*self.events_tree.get_children())
+            for index, event in enumerate(self.events):
+                target = f"M{event.machine}" if event.start_min is not None else event.target
+                value = (
+                    f"od {event.start_min:g} min, przez {event.value:g} min"
+                    if event.start_min is not None else f"{event.value:g}"
+                )
+                self.events_tree.insert("", "end", iid=str(index), values=(
+                    SCENARIO_KINDS[event.kind].label, target, value,
+                ))
         summary = [
             f"{i}. {SCENARIO_KINDS[e.kind].label}: "
             + (
@@ -1195,6 +1268,7 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 component_case=case,
                 source_label=source.name,
                 teaching_key=experiment.key,
+                experimental=self.experimental,
             )
             self.teaching_windows[experiment.key] = child
             child._run_teaching(experiment)
@@ -1741,7 +1815,8 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
             "fixed", text="Koniec po przestoju" if outage_only else "Koniec / stara kolejność"
         )
         self.metrics_tree.delete(*self.metrics_tree.get_children())
-        for row in scenario_metric_rows(comparison):
+        metrics = scenario_metric_rows(comparison)
+        for row in metrics:
             self.metrics_tree.insert(
                 "",
                 "end",
@@ -1752,6 +1827,14 @@ class EngineeringScenariosWindow(ctk.CTkToplevel):
                 ),
             )
         lines = [comparison.scenario.name, ""]
+        if self.experimental and metrics:
+            primary = {"sto": "sto", "cost": "total_tardiness_cost", "waste": "sheet_waste_pct"}
+            metric_key = primary.get(self._objective_code())
+            row = next((row for row in metrics if row["metric"] == metric_key), metrics[0])
+            lines.insert(0,
+                f"{row['label']} [{row['unit']}] · Bazowy {_number(row['baseline'])} → "
+                f"Po zdarzeniu {_number(row['unchanged_order'])} → Po przeplanowaniu {_number(row['replanned'])}"
+            )
         for result in comparison.results[:2] if outage_only else comparison.results:
             lines.append(
                 f"{result['scenario_label']}: {' → '.join(result['scheduled_order']) or 'brak dopuszczonych zleceń'}"
