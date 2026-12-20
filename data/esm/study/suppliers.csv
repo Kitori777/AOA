@@ -1,0 +1,3 @@
+supplier,lot_id,component_sku,quantity,available_at_min,unit_price,delay_probability,delay_min
+Ekonomiczny,E2,X2,1,10,4,0.3,6
+Ekspresowy,F2,X2,1,5,18,0.05,3

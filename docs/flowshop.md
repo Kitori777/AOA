@@ -315,9 +315,17 @@ MOpt na rozszerzonych danych stosuje kontekst ostatniego zlecenia w dominacji
 i dodatkową granicę odpadu. Potwierdzenie dla dopuszczonych zleceń nie oznacza
 wykonalności całego zamówienia, jeśli inne zlecenia mają brak komponentów.
 
+**Badanie Monte Carlo i raport** w sekcji **3. Wykresy** pozwala porównać
+metody na wspólnych kalendarzach, włączyć straty materiału i przeplanowanie
+oraz sprawdzić różne oferty dostaw. [Opis doświadczenia i gotowy zapis](../examples/badanie_AOA/README.md)
+zawiera także format macierzy przezbrojeń używanej w planie nominalnym.
+
+Poniższy opis dotyczy metody **Robust MC** wybierającej plan początkowy.
 Robust MC domyślnie porównuje różne kolejności w 1000 symulacjach z ziarnem 42.
 W oknie obliczeń można wybrać także 5000 lub 20 000 prób na każdą kolejność.
-Pauza działa między próbami i zachowuje stan obliczeń do zamknięcia okna.
+Pauza działa między próbami. Opcja **Zapisuj i wznawiaj serie z dysku**
+zachowuje próby i stan generatora w `~/.aoa/robust.sqlite3`. Po ponownym
+uruchomieniu zaznacz tę samą opcję i uruchom obliczenia dla tych samych danych.
 Pula obejmuje również wcześniejsze wyniki ECO/Component sprzed dodatkowych
 przebiegów poprawiania: nominalne optimum nie musi minimalizować ryzyka.
 Wybraną kolejność ocenia ponownie na osobnej serii tej samej długości z ziarnem 43.

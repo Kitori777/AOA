@@ -37,6 +37,7 @@ from AOA.core.esm_project import (
     load_esm_jobs,
     prepare_esm_flow_jobs,
 )
+from AOA.core.experiment_catalog import BY_FILE
 from AOA.core.flowshop import FLOW_METHODS
 from AOA.core.monte_carlo import MonteCarloConfig, SimulationControl
 from AOA.core.most import MOST_REQUIREMENTS, most_available
@@ -173,15 +174,15 @@ class EngineeringModePage(ctk.CTkFrame):
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             header,
-            text="Praca inzynierska - szeregowanie zlecen ESM",
+            text="Praca inżynierska – szeregowanie zleceń ESM",
             font=("Segoe UI", 24, "bold"),
             text_color=COLORS["text"],
         ).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 2))
         ctk.CTkLabel(
             header,
             text=(
-                "Jeden plik esm_jobs.csv; wybierz 1-8 maszyn, do 10 zlecen. "
-                "Porównuj wyniki, drzewa i harmonogramy Gantta."
+                "Wybierz przykład lub własny CSV. Porównuj wyniki, drzewa i wykresy Gantta "
+                "dla 1–8 maszyn i maksymalnie 10 zleceń."
             ),
             text_color=COLORS["text_muted"],
         ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
@@ -205,7 +206,15 @@ class EngineeringModePage(ctk.CTkFrame):
             card, text="Nowy CSV…", command=self.create_csv, width=108,
             fg_color="transparent", border_width=1, border_color="#37536c",
         ).grid(row=0, column=2, sticky="e", padx=14, pady=(12, 6))
-        self.scenario_label = ctk.CTkLabel(card, text="Przyklad:", text_color=COLORS["text_muted"])
+        self.experiment_labels = [
+            s.label for s in self.scenarios if s.path.name in BY_FILE
+        ]
+        self.experiment_filter = ctk.CTkCheckBox(
+            card, text=f"Tylko eksperymenty ({len(self.experiment_labels)})",
+            command=self.filter_examples,
+        )
+        self.experiment_filter.grid(row=0, column=1, sticky="e", padx=12, pady=(12, 6))
+        self.scenario_label = ctk.CTkLabel(card, text="Przykład", text_color=COLORS["text_muted"])
         self.scenario_label.grid(row=1, column=0, sticky="w", padx=(14, 6), pady=6)
         scenario_values = list(self.scenarios_by_label) or [self.scenario_var.get()]
         self.scenario_menu = ctk.CTkOptionMenu(
@@ -224,8 +233,16 @@ class EngineeringModePage(ctk.CTkFrame):
         ctk.CTkButton(card, text="Wczytaj", command=self.load_selected_data, width=100).grid(
             row=2, column=2, padx=(6, 14), pady=6
         )
-        ctk.CTkLabel(card, textvariable=self.model_var, text_color="#8ddbd1").grid(
-            row=3, column=0, columnspan=3, sticky="w", padx=14, pady=4
+        description = ctk.CTkFrame(card, fg_color="transparent")
+        description.grid(row=3, column=0, columnspan=3, sticky="ew", padx=14, pady=4)
+        description.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(description, textvariable=self.model_var, text_color="#8ddbd1").grid(
+            row=0, column=0, sticky="w"
+        )
+        self.example_hint = ctk.CTkLabel(description, anchor="w", justify="left", wraplength=760)
+        self.example_button = ctk.CTkButton(
+            description, text="Porównaj warianty", command=self.preview_experiment,
+            fg_color="#0f766e", hover_color="#115e59", width=166, height=34,
         )
         self.input_tree = ttk.Treeview(
             card,
@@ -345,6 +362,10 @@ class EngineeringModePage(ctk.CTkFrame):
                     command=lambda _: self._clear_results(), width=190,
                 )
                 self.mc_iterations.pack(anchor="w", padx=40, pady=(0, 10))
+                self.mc_disk = ctk.CTkCheckBox(
+                    shell, text="Zapisuj i wznawiaj serie z dysku",
+                )
+                self.mc_disk.pack(anchor="w", padx=40, pady=(0, 12))
         action_row = 2 + (len(ESM_NOMINAL_METHODS) + 1) // 2
         self.run_button = ctk.CTkButton(
             card,
@@ -479,6 +500,11 @@ class EngineeringModePage(ctk.CTkFrame):
             hover_color="#164e63",
         )
         self.gantt_button.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 14))
+        ctk.CTkButton(
+            gantt_card, text="BADANIE MONTE CARLO I RAPORT",
+            command=self.show_study, height=44, fg_color="#0f766e", hover_color="#115e59",
+            font=("Segoe UI", 13, "bold"),
+        ).grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 14))
 
         self.whatif_button = ctk.CTkButton(
             card,
@@ -489,6 +515,15 @@ class EngineeringModePage(ctk.CTkFrame):
             hover_color="#115e59",
         )
         self.whatif_button.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 14))
+
+    def show_study(self) -> None:
+        from AOA.gui.engineering_study import StudyWindow
+
+        if self._future is None and self._source_ready():
+            StudyWindow(
+                self, self._example_label(), Path(self.path_var.get()), list(self.jobs),
+                int(self.machine_var.get()), self.time_mode_code(), self.objective_code(),
+            )
 
     def show_scenarios(self) -> None:
         from AOA.core.engineering_scenarios import load_scenario_component_case
@@ -719,6 +754,34 @@ class EngineeringModePage(ctk.CTkFrame):
         if selected:
             self._open_csv(selected)
 
+    def filter_examples(self) -> None:
+        labels = self.experiment_labels if self.experiment_filter.get() else list(self.scenarios_by_label)
+        if labels:
+            self.scenario_menu.configure(values=labels)
+            if self.experiment_filter.get() and self.scenario_var.get() not in labels:
+                self.select_scenario(labels[0])
+
+    def preview_experiment(self) -> None:
+        if not self._source_ready():
+            return
+        source = Path(self.path_var.get())
+        try:
+            if source.stem in ("shared_risk", "14_robust"):
+                from AOA.gui.engineering_study import StudyWindow
+
+                window = StudyWindow(
+                    self, self._example_label(), source, list(self.jobs),
+                    int(self.machine_var.get()), self.time_mode_code(), self.objective_code(),
+                )
+                if window.example_button is not None:
+                    window.example_button.invoke()
+            else:
+                from AOA.gui.experiment_preview import ExperimentPreview
+
+                ExperimentPreview(self, source)
+        except Exception as exc:
+            messagebox.showerror("Porównanie wariantów", str(exc), parent=self)
+
     def select_scenario(self, label: str) -> None:
         scenario = self.scenarios_by_label.get(label)
         if scenario is None:
@@ -737,6 +800,8 @@ class EngineeringModePage(ctk.CTkFrame):
             self.load_selected_data(show_error=False)
 
     def _source_path_changed(self, *_args) -> None:
+        self.example_hint.grid_remove()
+        self.example_button.grid_remove()
         self._generation += 1
         self._source_dirty = True
         self.jobs = []
@@ -793,6 +858,8 @@ class EngineeringModePage(ctk.CTkFrame):
         self.status_var.set(f"Wybrano {count} metod. Uruchom nowe porównanie.")
 
     def load_selected_data(self, *, show_error: bool = True, time_mode: str | None = None) -> None:
+        self.example_hint.grid_remove()
+        self.example_button.grid_remove()
         try:
             source = Path(self.path_var.get()).resolve()
             source_bytes = source.read_bytes()
@@ -911,6 +978,13 @@ class EngineeringModePage(ctk.CTkFrame):
             has_risk = any(a.get("delay_probability") for r in queue.rows for a in r["reservations"])
             hint = " Aby zbadać ryzyko dostaw, wybierz STO lub koszt i zaznacz Robust Monte Carlo." if has_risk else ""
             self.status_var.set(f"Wczytano {len(self.jobs)} zleceń." + hint)
+            example = BY_FILE.get(source.name)
+            if example and source.is_relative_to((DATA_DIR / "esm/experiments").resolve()):
+                self.example_hint.configure(text=example.hint)
+                self.example_hint.grid(row=1, column=0, sticky="w", pady=3)
+                study = source.stem in ("shared_risk", "14_robust")
+                self.example_button.configure(text="Pokaż badanie" if study else "Porównaj warianty")
+                self.example_button.grid(row=0, column=1, rowspan=2, sticky="e", padx=6)
         except Exception as exc:
             self._generation += 1
             self.jobs = []
@@ -943,6 +1017,7 @@ class EngineeringModePage(ctk.CTkFrame):
             button.configure(state="disabled")
 
     def _set_busy(self, busy: bool) -> None:
+        self.mc_disk.configure(state="disabled" if busy else "normal")
         self.mc_iterations.configure(state="disabled" if busy or self.objective_code() == "waste" else "normal")
         self.run_button.configure(state="disabled" if busy else "normal",
                                   text="Oblicz i porównaj", command=self.run_analysis)
@@ -1057,7 +1132,8 @@ class EngineeringModePage(ctk.CTkFrame):
                     cost_parameters(self.jobs), ensure_ascii=False, sort_keys=True
                 ),
             )
-            self._mc_control = SimulationControl() if "ROBUST_MC" in selected else None
+            save_path = Path.home() / ".aoa" / "robust.sqlite3" if self.mc_disk.get() else None
+            self._mc_control = SimulationControl(save_path) if "ROBUST_MC" in selected else None
             self.status_var.set(
                 "Obliczanie w tle. MOpt i MOST: do 10 s / 100 000 stanów na metodę."
             )
@@ -1116,12 +1192,13 @@ class EngineeringModePage(ctk.CTkFrame):
                     if self.run_button.cget("text") != label:
                         self.run_button.configure(state="normal", command=self._toggle_mc, text=label)
                     state = "Pauza" if control.paused else "Monte Carlo"
-                    self.activity_var.set(f"{state} · {done} z {total} prób łącznie z weryfikacją")
+                    self.activity_var.set(f"{state} · {done} z {total} prób łącznie z weryfikacją · z dysku {control.restored}")
                 elif self.run_button.cget("state") != "disabled":
                     self.run_button.configure(state="disabled", text="Oblicz i porównaj")
             self._poll_timer = self.after(60, lambda: self._poll_analysis(generation, then))
             return
         self._future = None
+        restored = self._mc_control.restored if self._mc_control else 0
         self._mc_control = None
         self._running_method = None
         self._method_progress = SimpleQueue()
@@ -1152,7 +1229,8 @@ class EngineeringModePage(ctk.CTkFrame):
             if first_iid:
                 self.result_tree.selection_set(first_iid)
             self._set_summary_for_result(best, self.analysis_warnings)
-            self.status_var.set(f"Porównano metody ({len(self.results)}). Wyniki są gotowe.")
+            self.status_var.set(f"Porównano metody ({len(self.results)}). Wyniki są gotowe." +
+                                (f" Wczytano z dysku {restored} prób." if restored else ""))
             for button in self.export_buttons:
                 button.configure(state="normal")
             self._record_trees()

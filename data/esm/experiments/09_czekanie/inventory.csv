@@ -1,0 +1,5 @@
+lot_id,component_sku,quantity,available_at_min
+S1,X1,1,0
+D2,X2,1,2
+S3,X3,1,0
+S4,X4,1,0

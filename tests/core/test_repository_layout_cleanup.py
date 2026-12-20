@@ -65,6 +65,23 @@ def test_esm_data_is_the_only_tracked_data_source():
             (what_if / case["file"]).as_posix(),
             *[(folder / name).as_posix() for name in ("bom.csv", "inventory.csv", "README.md")],
         ]
+    expected += [
+        f"data/esm/study/{name}.csv"
+        for name in ("study_supply", "bom", "inventory", "suppliers", "setup_matrix")
+    ]
+    expected += [
+        f"data/esm/experiments/{name}.csv"
+        for name in (
+            "most_3m", "two_thresholds", "grace", "eco_tie",
+            "lots/shared_risk", "lots/bom", "lots/inventory", "lots/suppliers",
+            "06_remis", "07_najkrotsze", "08_trzeci_etap",
+            "09_czekanie/09_czekanie", "09_czekanie/bom", "09_czekanie/inventory",
+            "10_dostawcy/10_dostawcy", "10_dostawcy/bom", "10_dostawcy/inventory",
+            "10_dostawcy/suppliers", "11_zapas_czasu", "12_minuta_awarii",
+            "13_arkusze_kary", "14_robust",
+            "15_przezbrojenia/15_przezbrojenia", "15_przezbrojenia/setup_matrix",
+        )
+    ]
     assert existing == sorted(expected)
 
 

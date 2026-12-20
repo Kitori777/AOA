@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -81,7 +82,12 @@ def test_esm_rejects_algorithms_outside_engineering_mode() -> None:
 def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     scenarios = list_esm_scenarios("data/esm")
 
-    assert len(scenarios) == 52
+    assert len(scenarios) == 68
+    assert [s.label.split(" |")[0] for s in scenarios[2:17]] == [
+        f"Eksperyment {i:02d}" for i in range(1,16)
+    ]
+    assert all(4 <= s.job_count <= 5 for s in scenarios[7:17])
+    assert any(s.path.name == "study_supply.csv" and s.machine_count == 2 for s in scenarios)
     queues = [s for s in scenarios if s.label.startswith("Dwie kolejki ")]
     assert [int(s.path.name[:2]) for s in queues] == list(range(1, 20))
     assert {s.path.name for s in scenarios if s.path.parent.name == "dylewski"} == {
@@ -92,6 +98,8 @@ def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
         s.path.name == "esm_jobs.csv"
         or "article" in s.path.parts
         or "two_stage" in s.path.parts
+        or "experiments" in s.path.parts
+        or s.path == Path("data/esm/study/study_supply.csv")
         or "what_if" in s.path.parts
         for s in scenarios
     )

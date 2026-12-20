@@ -1,0 +1,4 @@
+supplier,lot_id,component_sku,quantity,available_at_min,unit_price,delay_probability,delay_min
+Wspólna,D1,X2,2,5,3,0.5,10
+Rozdzielone,D2,X2,1,5,3,0.5,10
+Rozdzielone,D3,X2,1,5,3,0.5,10

@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from concurrent.futures import CancelledError
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from threading import Event
 from typing import Any
 
@@ -12,12 +13,15 @@ import pandas as pd
 
 from AOA.core.esm_costs import DelayPenalty
 from AOA.core.machine_catalog import MachineSpec, ReliabilitySpec
+from AOA.core.simulation_store import SeriesStore, signature
 
 
 class SimulationControl:
     """Cooperative pause between trials. The worker keeps both RNGs and its results."""
 
-    def __init__(self) -> None:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
+        self.restored = 0
         self._running = Event()
         self._running.set()
         self._cancelled = Event()
@@ -36,6 +40,10 @@ class SimulationControl:
     def cancel(self) -> None:
         self._cancelled.set()
         self.resume()
+
+    @property
+    def stopping(self):
+        return self.paused or self._cancelled.is_set()
 
     def checkpoint(self, completed: int, total: int) -> None:
         self.progress = (completed, total)
@@ -225,12 +233,40 @@ def simulate_schedule_risk(
         machine_id: [] for machine_id in sorted(machine_by_id)
     }
 
-    for run_index in range(configuration.iterations):
+    store = None
+    if control is not None and control.path is not None:
+        key = signature(
+            [
+                1,
+                np.__version__,
+                asdict(configuration),
+                event_records,
+                {k: asdict(m.reliability) for k, m in machine_by_id.items()},
+                {k: [asdict(lot) for lot in v] for k, v in (deliveries or {}).items()},
+                {k: asdict(v) for k, v in (delay_penalties or {}).items()},
+            ]
+        )
+        store = SeriesStore(control.path, key)
+        run_rows = store.read(rng, configuration.iterations)
+        control.restored += len(run_rows)
+        for row in run_rows:
+            for key_id, duration in row.pop("_machines").items():
+                downtime_by_machine[key_id].append(duration)
+    saved = len(run_rows)
+    for run_index in range(saved, configuration.iterations):
         if control is not None:
-            control.checkpoint(
-                series_index * configuration.iterations + run_index,
-                series_count * configuration.iterations,
-            )
+            if store and (run_index - saved >= 250 or control.stopping):
+                store.append(saved, run_rows[saved:], rng)
+                saved = run_index
+            try:
+                control.checkpoint(
+                    series_index * configuration.iterations + run_index,
+                    series_count * configuration.iterations,
+                )
+            except CancelledError:
+                if store:
+                    store.append(saved, run_rows[saved:], rng)
+                raise
         machine_ready: dict[str, float] = {}
         job_ready: dict[str, float] = {}
         completion_by_event: dict[int, float] = {}
@@ -296,9 +332,15 @@ def simulate_schedule_risk(
             run_rows[-1]["total_tardiness_cost"] = total_cost
         if delayed is not None:
             run_rows[-1]["delayed_lots"] = int(delayed[run_index])
+        if store:
+            run_rows[-1]["_machines"] = machine_downtime
         for machine_id, downtime_h in machine_downtime.items():
             downtime_by_machine[machine_id].append(downtime_h)
 
+    if store:
+        store.append(saved, run_rows[saved:], rng)
+        for row in run_rows:
+            row.pop("_machines", None)
     runs = pd.DataFrame(run_rows)
     if control is not None:
         control.checkpoint(

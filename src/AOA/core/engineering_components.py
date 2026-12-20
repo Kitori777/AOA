@@ -47,6 +47,11 @@ class EngineeringComponentQueue:
 def component_sources_json(path: str | Path) -> str:
     source = Path(path)
     files = [source, source.with_name("bom.csv"), source.with_name("inventory.csv")]
+    files.extend(
+        p
+        for name in ("setup_matrix.csv", "suppliers.csv")
+        if (p := source.with_name(name)).is_file()
+    )
     return json.dumps(
         {p.name: sha256(p.read_bytes()).hexdigest() if p.is_file() else None for p in files},
         sort_keys=True,
@@ -77,6 +82,47 @@ def _numbers(frame: pd.DataFrame, column: str, *, positive: bool, label: str) ->
     if any(not isfinite(v) or (v <= 0 if positive else v < 0) for v in values):
         raise ValueError(f"{label}: nieprawidłowa ilość lub czas w {column}.")
     frame[column] = values
+
+
+def load_setup_matrix(source: Path, jobs: list[Job], orders: pd.DataFrame) -> list[Job]:
+    path = source.with_name("setup_matrix.csv")
+    if not path.is_file():
+        return jobs
+    frame = _frame(path.read_bytes(), path.name)
+    _columns(frame, {"from_product", "to_product", "machine", "setup_min"}, path.name)
+    _numbers(frame, "machine", positive=True, label=path.name)
+    _numbers(frame, "setup_min", positive=False, label=path.name)
+    products = {
+        str(r["zlecenie"]).strip(): str(r.get("produkt_id", "")).strip()
+        or str(r["zlecenie"]).strip()
+        for r in orders.to_dict("records")
+    }
+    codes = set(products.values())
+    if frame.empty or frame.duplicated(["from_product", "to_product", "machine"]).any():
+        raise ValueError("Pusta macierz lub powtórzone przejście dla tej samej maszyny.")
+    transitions: dict[str, list] = {}
+    for r in frame.itertuples(index=False):
+        if r.from_product not in codes or r.to_product not in codes:
+            raise ValueError("Nieznany produkt w macierzy przezbrojeń.")
+        if not r.machine.is_integer() or r.machine > 8:
+            raise ValueError("Numer maszyny w macierzy powinien należeć do 1–8.")
+        transitions.setdefault(r.to_product, []).append(
+            (r.from_product, int(r.machine), r.setup_min)
+        )
+    return [
+        FlowShopJob(
+            **vars(j),
+            product_code=products[j.job_id],
+            setup_transitions=tuple(transitions.get(products[j.job_id], [])),
+        )
+        if not isinstance(j, FlowShopJob)
+        else replace(
+            j,
+            product_code=products[j.job_id],
+            setup_transitions=tuple(transitions.get(products[j.job_id], [])),
+        )
+        for j in jobs
+    ]
 
 
 def load_component_case(

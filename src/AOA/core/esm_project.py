@@ -17,6 +17,7 @@ from AOA.core.engineering_methods import (
     sequence_eco_flowshop,
 )
 from AOA.core.esm_costs import DelayPenalty, job_penalty, objective_value, validate_objective
+from AOA.core.experiment_catalog import EXPERIMENT_LABELS
 from AOA.core.flowshop import (
     FLOW_METHODS,
     FlowShopJob,
@@ -73,6 +74,8 @@ ESM_TIME_MODES = {
 }
 
 ESM_SCENARIO_LABELS: dict[str, str] = {
+    **EXPERIMENT_LABELS,
+    "study_supply.csv": "BADANIE | X2 na stanie częściowo, dwaj dostawcy i macierz przezbrojeń | 2 maszyny",
     **{
         f"Dylewski_1M_Przyklad_{i}.csv": f"Dylewski | przykład {i} | {jobs} zlecenia, 1 maszyna"
         for i, jobs in enumerate((3, 3, 3, 4), start=1)
@@ -173,8 +176,13 @@ def load_esm_jobs(path: str | Path) -> list[Job]:
     except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
         raise ValueError(f"Nie mozna odczytac pliku ESM: {exc}") from exc
     jobs = dataframe_to_esm_jobs(frame)
-    from AOA.core.engineering_components import load_component_case, prepare_component_queue
+    from AOA.core.engineering_components import (
+        load_component_case,
+        load_setup_matrix,
+        prepare_component_queue,
+    )
 
+    jobs = load_setup_matrix(source, jobs, frame)
     case = load_component_case(source, jobs, frame, content)
     return list(prepare_component_queue(case).jobs) if case is not None else jobs
 
@@ -207,6 +215,8 @@ def list_esm_scenarios(directory: str | Path) -> list[EsmScenario]:
         key=lambda item: (
             item.path.name != ESM_DEFAULT_SCENARIO,
             item.path.name != "ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv",
+            item.path.name not in EXPERIMENT_LABELS,
+            EXPERIMENT_LABELS.get(item.path.name, ""),
             not item.label.startswith("ART3 |"),
             item.label.startswith("Dwie kolejki "),
             int(item.path.name[:2]) if item.label.startswith("Dwie kolejki ") else item.job_count,
@@ -621,9 +631,9 @@ def esm_method_warnings(jobs: list[Job], selected_methods: list[str]) -> list[st
             warnings.append("Component Ready + EDD: wszystkie komponenty gotowe od 0 min.")
         if "ROBUST_MC" in selected_methods:
             warnings.append(
-                "Robust Monte Carlo: wybor 1000 symulacji (42), weryfikacja 1000 (43); "
-                "syntetyczne profile MTBF=80 h, "
-                "MTTR=2 h. Czasy sa przeliczane min -> h -> min. Ranking pokazuje wyniki nominalne."
+                "Robust Monte Carlo używa dwóch serii tej samej długości. "
+                "Ziarno 42 służy do wyboru, a 43 do weryfikacji. "
+                "Profile syntetyczne mają MTBF=80 h i MTTR=2 h. Ranking pokazuje wyniki nominalne."
             )
         return warnings
     warnings = []
@@ -727,6 +737,7 @@ def build_mopt_solution_tree(
             j.stock_status == "READY"
             and not (j.components_ready_h or j.setup_time or j.changeover_waste_kg)
             and not any(getattr(j, "machine_setup_times", ()))
+            and not getattr(j, "setup_transitions", ())
             for j in jobs
         )
     ):

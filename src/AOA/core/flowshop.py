@@ -29,6 +29,9 @@ class FlowShopJob(Job):
     sheet_loss_pct: float = 0.0
     component_record_json: str = ""
     component_sources_json: str = ""
+    product_code: str = ""
+    # (preceding product, 1-based machine, absolute setup duration in minutes)
+    setup_transitions: tuple[tuple[str, int, float], ...] = ()
 
 
 @dataclass
@@ -103,6 +106,18 @@ def changeover_factor(previous: Job | None, job: Job) -> float:
     return 1.2 if material and shape else 1.0 if material else 0.45 if shape else 0.0
 
 
+def transition_times(previous: Job | None, job: Job, stages: int) -> tuple[float, ...]:
+    factor = changeover_factor(previous, job)
+    base = getattr(job, "machine_setup_times", ()) or (job.setup_time,) * stages
+    result = [factor * t for t in base[:stages]]
+    if previous is not None:
+        code = getattr(previous, "product_code", "") or previous.job_id
+        for source, machine, duration in getattr(job, "setup_transitions", ()):
+            if source == code and machine <= stages:
+                result[machine - 1] = duration
+    return tuple(result)
+
+
 def advance_flowshop(
     available: tuple[float, ...],
     job: Job,
@@ -114,9 +129,7 @@ def advance_flowshop(
     availability precede preparation. Components gate entry to M1.
     """
     stages = len(available)
-    factor = changeover_factor(previous, job)
-    base_setups = getattr(job, "machine_setup_times", ()) or (job.setup_time,) * stages
-    setups = tuple(factor * t for t in base_setups[:stages])
+    setups = transition_times(previous, job, stages)
     ends = []
     upstream = job.components_ready_h
     for stage in range(stages):
@@ -357,6 +370,7 @@ def solve_flowshop(
     full_mask = sum(1 << index_by_id[j.job_id] for j in admitted)
     stateful_setups = any(
         bool(j.setup_time)
+        or bool(getattr(j, "setup_transitions", ()))
         or any(getattr(j, "machine_setup_times", ()))
         or bool(j.changeover_waste_kg)
         for j in admitted

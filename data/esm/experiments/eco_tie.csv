@@ -1,0 +1,6 @@
+zlecenie,czas_obrobki_min,termin_min,material,ksztalt,odpad_kg,czas_przezbrojenia_min,odpad_przezbrojenia_kg
+Z1,3,15,Al,A,0.2,1,2
+Z2,2,16,Cu,A,0.2,1,2
+Z3,4,17,Al,A,0.2,1,2
+Z4,3,18,Cu,A,0.2,1,2
+Z5,2,19,Al,A,0.2,1,2

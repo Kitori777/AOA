@@ -1,0 +1,6 @@
+zlecenie,produkt_id,ilosc_szt,czas_m1_min,czas_m2_min,termin_min,koszt_opoznienia_na_min,dopuszczalne_opoznienie_min
+Z1,A,1,4,2,6,1,0
+Z2,B,1,3,4,11,8,0
+Z3,A,1,5,2,16,1,0
+Z4,A,1,4,2,20,1,0
+Z5,A,1,5,3,26,1,0

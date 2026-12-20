@@ -133,6 +133,7 @@ class ExperimentalEngineering:
             self.page.export_buttons[-1].grid_configure(columnspan=2)
             self.page.scenario_label.grid_remove()
             self.page.scenario_menu.grid_remove()
+            self.page.experiment_filter.grid_remove()
             for widget in widgets:
                 widget.grid()
         else:
@@ -141,6 +142,10 @@ class ExperimentalEngineering:
             self.page.export_buttons[-1].grid_configure(columnspan=3)
             self.page.scenario_label.grid()
             self.page.scenario_menu.grid()
+            self.page.experiment_filter.grid()
+            if self.page.scenario_var.get() not in self.page.experiment_labels:
+                self.page.experiment_filter.deselect()
+                self.page.filter_examples()
             for window in self.windows:
                 if window.winfo_exists():
                     window.destroy()
@@ -379,7 +384,7 @@ class ExperimentalEngineering:
         ctk.CTkEntry(filters, textvariable=search, placeholder_text="Szukaj przykładu").pack(
             side="left", fill="x", expand=True, padx=8, pady=8
         )
-        groups = ("Wszystkie", "ART3", "Dylewski", "Dwie kolejki", "Co jeśli", "Pozostałe")
+        groups = ("Wszystkie", "Eksperymenty", "ART3", "Dylewski", "Dwie kolejki", "Co jeśli", "Pozostałe")
         ctk.CTkOptionMenu(filters, variable=group, values=list(groups)).pack(side="right", padx=8)
         listing = ctk.CTkFrame(window, fg_color="transparent")
         listing.pack(fill="both", expand=True, padx=12)
@@ -411,7 +416,9 @@ class ExperimentalEngineering:
                     (
                         name
                         for name in groups[1:-1]
-                        if scenario.label.casefold().startswith(name.casefold())
+                        if scenario.label.casefold().startswith(
+                            "eksperyment " if name == "Eksperymenty" else name.casefold()
+                        )
                     ),
                     "Pozostałe",
                 )

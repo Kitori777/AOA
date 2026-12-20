@@ -1,0 +1,5 @@
+zlecenie,produkt_id,czas_obrobki_min,termin_min,material,ksztalt,components_ready_min
+Z1,A,4,4,Al,A,0
+Z2,B,3,12,Cu,B,0
+Z3,A,4,13,Al,A,0
+Z4,B,3,22,Cu,B,0

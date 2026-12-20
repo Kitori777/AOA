@@ -33,6 +33,7 @@ def most_available(jobs: Sequence[Job], n_machines: int, objective: str) -> bool
             job.stock_status == "READY"
             and not (job.components_ready_h or job.setup_time)
             and not any(getattr(job, "machine_setup_times", ()))
+            and not getattr(job, "setup_transitions", ())
             for job in jobs
         )
     )

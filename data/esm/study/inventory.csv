@@ -1,0 +1,6 @@
+lot_id,component_sku,quantity,available_at_min,delay_probability,delay_min
+S1,X1,1,0,0,0
+S2,X2,1,0,0,0
+S3,X3,1,0,0,0
+S4,X4,1,0,0,0
+D2,X2,1,17,0.4,12

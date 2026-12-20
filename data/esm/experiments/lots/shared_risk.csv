@@ -1,0 +1,5 @@
+zlecenie,produkt_id,ilosc_szt,czas_m1_min,czas_m2_min,termin_min
+Z1,A,1,5,1,6
+Z2,B,1,4,3,12
+Z3,B,1,4,3,16
+Z4,A,1,4,1,21

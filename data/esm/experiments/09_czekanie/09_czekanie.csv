@@ -1,0 +1,5 @@
+zlecenie,produkt_id,ilosc_szt,czas_obrobki_min,termin_min
+Z1,A,1,12,22
+Z2,B,1,2,4
+Z3,C,1,8,30
+Z4,D,1,9,34
