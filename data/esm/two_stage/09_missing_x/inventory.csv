@@ -1,0 +1,3 @@
+lot_id,component_sku,quantity,available_at_min,delay_probability,delay_min
+START,KIT,1,0,0,0
+PART2,KIT,4,8,0.25,12

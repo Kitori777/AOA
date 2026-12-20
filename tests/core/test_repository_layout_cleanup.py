@@ -22,6 +22,8 @@ def test_esm_data_is_the_only_tracked_data_source():
         "data/esm/article/mper-2017-0026.pdf",
     ]
     expected += [f"data/esm/article/esm_paper_0{i}.csv" for i in range(1, 5)]
+    expected += ["data/esm/article/mper_2017_rys_11.csv"]
+    expected += [f"data/esm/article/dylewski/Dylewski_1M_Przyklad_{i}.csv" for i in range(1, 5)]
     expected += ["data/esm/article/mper_2014_sheet_waste.csv"]
     expected += ["data/esm/article/costs/README.md", "data/esm/article/costs/manifest.json"]
     sources = Path("data/esm/article/sources")

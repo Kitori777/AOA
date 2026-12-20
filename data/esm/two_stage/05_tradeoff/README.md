@@ -2,4 +2,8 @@
 
 Czasy ART3/ESM, powierzchnie MPER 2014, wariant stawek ART3 W5; autorska synteza.
 
-4 zlecenia, 1 maszyna/maszyny. Dane magazynowe są demonstracyjne. KIT/SHARED to komponenty montażowe; dostępność surowych arkuszy jest założeniem modelu publikacji. Rezerwacje porządkujemy po terminie, następnie identyfikatorze, a partie po chwili dostępności i numerze. Pliki nie są zmieniane przez obliczenia.
+Wczytaj [05_tradeoff.csv](05_tradeoff.csv). Liczba zleceń wynosi 4, a liczba maszyn wynosi 1. Pozostaw pliki `bom.csv` i `inventory.csv` w tym samym katalogu.
+
+Dane magazynowe są demonstracyjne. Program rezerwuje komponenty według terminu i identyfikatora zlecenia. Partie pobiera według chwili dostępności i numeru. Obliczenia nie zmieniają plików.
+
+[Instrukcja i oczekiwane wyniki](../README.md)

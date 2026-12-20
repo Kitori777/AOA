@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
+from threading import Event
 from typing import Any
 
 import numpy as np
@@ -10,6 +12,56 @@ import pandas as pd
 
 from AOA.core.esm_costs import DelayPenalty
 from AOA.core.machine_catalog import MachineSpec, ReliabilitySpec
+
+
+class SimulationControl:
+    """Cooperative pause between trials. The worker keeps both RNGs and its results."""
+
+    def __init__(self) -> None:
+        self._running = Event()
+        self._running.set()
+        self._cancelled = Event()
+        self.progress = (0, 0)
+
+    @property
+    def paused(self) -> bool:
+        return not self._running.is_set()
+
+    def pause(self) -> None:
+        self._running.clear()
+
+    def resume(self) -> None:
+        self._running.set()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        self.resume()
+
+    def checkpoint(self, completed: int, total: int) -> None:
+        self.progress = (completed, total)
+        # At completion the GUI has already removed the resume button.
+        if completed < total and self.paused:
+            self._running.wait()
+        if self._cancelled.is_set():
+            raise CancelledError()
+
+
+@dataclass(frozen=True)
+class DeliveryRisk:
+    lot_id: str
+    arrival_min: float
+    probability: float
+    delay_min: float
+
+    def __post_init__(self):
+        if (
+            not self.lot_id
+            or not 0 <= self.probability <= 1
+            or not math.isfinite(self.arrival_min + self.delay_min)
+            or self.arrival_min <= 0
+            or self.delay_min <= 0
+        ):
+            raise ValueError("Nieprawidłowe parametry ryzyka dostawy.")
 
 
 @dataclass(frozen=True)
@@ -29,7 +81,10 @@ class MonteCarloConfig:
         repair_sigma = float(self.repair_sigma)
         if not math.isfinite(repair_sigma) or repair_sigma < 0:
             raise ValueError("Zmiennosc czasu naprawy musi byc liczba nieujemna.")
-        return MonteCarloConfig(iterations, int(self.seed), risk_aversion, repair_sigma)
+        seed = int(self.seed)
+        if seed < 0 or seed != self.seed or iterations != self.iterations:
+            raise ValueError("Liczba prób i ziarno muszą być całkowite, a ziarno nieujemne.")
+        return MonteCarloConfig(iterations, seed, risk_aversion, repair_sigma)
 
 
 @dataclass(frozen=True)
@@ -75,6 +130,10 @@ def simulate_schedule_risk(
     config: MonteCarloConfig | None = None,
     *,
     delay_penalties: Mapping[str, DelayPenalty] | None = None,
+    deliveries: Mapping[str, tuple[DeliveryRisk, ...]] | None = None,
+    control: SimulationControl | None = None,
+    series_index: int = 0,
+    series_count: int = 1,
 ) -> MonteCarloResult:
     """Simulate pause-and-resume failures while preserving job and machine order."""
 
@@ -89,6 +148,8 @@ def simulate_schedule_risk(
         machine.normalized(index) for index, machine in enumerate(machines, 1)
     )
     machine_by_id = {machine.machine_id: machine for machine in normalized_machines}
+    if len(machine_by_id) != len(normalized_machines):
+        raise ValueError("Powtórzony identyfikator maszyny w profilach ryzyka.")
     event_machine_ids = {str(value) for value in events["machine_id"].tolist()}
     unknown = sorted(event_machine_ids - set(machine_by_id))
     if unknown:
@@ -122,6 +183,7 @@ def simulate_schedule_risk(
             "baseline_release": _number(record.get("setup_start"), production_start - setup_h),
             "baseline_end": _number(record["t_end"]),
             "deadline": _number(record.get("termin_h"), 0.0),
+            "has_deadline": pd.notna(record.get("termin_h")),
         }
         event_records.append(compact)
         current = final_events.get(job_id)
@@ -131,6 +193,27 @@ def simulate_schedule_risk(
         ):
             final_events[job_id] = compact
     rng = np.random.default_rng(configuration.seed)
+    # Independent stream per physical lot. Reordering candidates or adding a
+    # different lot must not alter this lot's draws or the machine failures.
+    lots: dict[str, DeliveryRisk] = {}
+    lot_draws: dict[str, np.ndarray] = {}
+    release_draws: dict[str, np.ndarray] = {}
+    for job, reservations in (deliveries or {}).items():
+        if job not in final_events:
+            raise ValueError("Ryzyko dostawy przypisano poza harmonogramem.")
+        for lot in reservations:
+            if lots.setdefault(lot.lot_id, lot) != lot:
+                raise ValueError("Sprzeczne parametry tej samej partii.")
+            if lot.lot_id not in lot_draws:
+                stream = np.random.SeedSequence(
+                    configuration.seed, spawn_key=(1, *lot.lot_id.encode("utf8"))
+                )
+                lot_draws[lot.lot_id] = (
+                    np.random.default_rng(stream).random(configuration.iterations) < lot.probability
+                )
+            arrival = (lot.arrival_min + lot.delay_min * lot_draws[lot.lot_id]) / 60
+            release_draws[job] = np.maximum(release_draws.get(job, 0), arrival)
+    delayed = np.sum(list(lot_draws.values()), axis=0) if lots else None
     if delay_penalties is not None:
         if set(final_events) - set(delay_penalties):
             raise ValueError("Brak parametrów kosztów dla symulowanych zleceń.")
@@ -143,6 +226,11 @@ def simulate_schedule_risk(
     }
 
     for run_index in range(configuration.iterations):
+        if control is not None:
+            control.checkpoint(
+                series_index * configuration.iterations + run_index,
+                series_count * configuration.iterations,
+            )
         machine_ready: dict[str, float] = {}
         job_ready: dict[str, float] = {}
         completion_by_event: dict[int, float] = {}
@@ -157,6 +245,8 @@ def simulate_schedule_risk(
                 machine_ready.get(machine_id, 0.0),
                 job_ready.get(job_id, 0.0),
             )
+            if job_id not in job_ready and job_id in release_draws:
+                start = max(start, float(release_draws[job_id][run_index]))
             downtime_h, failures = _sample_downtime(
                 rng,
                 machine.reliability,
@@ -181,7 +271,7 @@ def simulate_schedule_risk(
             # Replaying a schedule can reorder floating-point additions around the deadline.
             if math.isclose(completion, deadline, rel_tol=0.0, abs_tol=1e-12):
                 completion = deadline
-            lateness = max(0.0, completion - deadline) if deadline > 0 else 0.0
+            lateness = max(0.0, completion - deadline) if final_event["has_deadline"] else 0.0
             total_lateness += lateness
             late_jobs += int(lateness > 0)
             if delay_penalties is not None:
@@ -204,10 +294,16 @@ def simulate_schedule_risk(
         )
         if delay_penalties is not None:
             run_rows[-1]["total_tardiness_cost"] = total_cost
+        if delayed is not None:
+            run_rows[-1]["delayed_lots"] = int(delayed[run_index])
         for machine_id, downtime_h in machine_downtime.items():
             downtime_by_machine[machine_id].append(downtime_h)
 
     runs = pd.DataFrame(run_rows)
+    if control is not None:
+        control.checkpoint(
+            (series_index + 1) * configuration.iterations, series_count * configuration.iterations
+        )
     machine_results = [
         _machine_result(machine_id, np.asarray(values, dtype=float))
         for machine_id, values in downtime_by_machine.items()
@@ -232,6 +328,10 @@ def simulate_schedule_risk(
             6,
         ),
     }
+    if delayed is not None:
+        summary["delivery_lots"] = len(lots)
+        summary["delivery_delay_probability"] = float(np.mean(delayed > 0))
+        summary["mean_delayed_lots"] = float(delayed.mean())
     if delay_penalties is not None:
         summary["mean_tardiness_cost"] = float(runs["total_tardiness_cost"].mean())
         summary["p90_tardiness_cost"] = float(runs["total_tardiness_cost"].quantile(0.9))

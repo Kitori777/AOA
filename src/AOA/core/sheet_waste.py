@@ -68,6 +68,9 @@ def attach_sheet_usage(result: dict, jobs: Sequence) -> dict:
     order = [by_id[name] for name in result["scheduled_order"]]
     if not all(getattr(job, "sheet_area_pct", None) is not None for job in order):
         return result
+    if len({job.material for job in order}) > 1:
+        # A remainder of one material cannot be reused for another.
+        return result
     usage = evaluate_sheet_usage(
         [job.sheet_area_pct for job in order],
         losses_pct=[getattr(job, "sheet_loss_pct", 0.0) for job in order],
@@ -87,8 +90,11 @@ def attach_sheet_usage(result: dict, jobs: Sequence) -> dict:
 
 
 def waste_description(result: dict) -> str:
+    if result.get("scheduled_order") == []:
+        return "brak dopuszczonych zleceń, odpad niewyznaczony"
     if "sheet_waste_pct" in result:
-        if not result.get("scheduled_order"):
-            return "brak dopuszczonych zleceń; odpad niewyznaczony"
-        return f"odpad {result['sheet_waste_pct']:g}% arkusza; arkusze: {result['sheets_used']}"
+        text = f"odpad {result['sheet_waste_pct']:g}% arkusza; arkusze: {result['sheets_used']}"
+        if result.get("total_waste_kg"):
+            text += f", odpad masowy {result['total_waste_kg']:g} kg"
+        return text
     return f"odpad {result.get('total_waste_kg', 0):g} kg"

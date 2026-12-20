@@ -1,8 +1,10 @@
 # Koszty opóźnień w trybie inżynierskim
 
-Siedem metod może porównywać przepływ przez 1–8 maszyn (do 10 zleceń)
+Do ośmiu metod może porównywać przepływ przez 1–8 maszyn (do 10 zleceń)
 według rzeczywistych opóźnień STO albo kosztu opóźnień. Wszystkie metody
 korzystają z tych samych czasów, gotowości komponentów, przezbrojeń i kar.
+[MOST](flowshop.md#jak-czytać-drzewo-most) wymaga gotowości wszystkich
+dopuszczonych zleceń od chwili 0 i zerowych czasów przezbrojeń.
 
 ## Wzór i jednostki
 
@@ -30,8 +32,8 @@ sprawdzone minimum: 80, 60, 50, 30, 110, 160 i 300 j.p. Dla przykładu 2/W2
 nazwa przypomina, że artykuł podaje 330. Kliknij **Oblicz i porównaj**, aby
 porównać tę wartość z kolumną kosztu oraz statusem optimum w rzeczywistym wyniku.
 
-1. Wczytaj dane. Główny `esm_jobs.csv` zachowuje swoje wartości oraz domyślny
-   tryb STO i 3 maszyny. Opcjonalne kolumny `koszt_opoznienia_na_min` oraz
+1. Wczytaj dane. Program startuje z `esm_jobs.csv`, celem STO i 3 maszynami.
+   Wybór **START** z menu ustawia 1 maszynę. Opcjonalne kolumny `koszt_opoznienia_na_min` oraz
    `dopuszczalne_opoznienie_min` włączają kryterium kosztowe przy wczytaniu.
    Ich wartości domyślne to 1 i 0; puste pola korzystają z tych wartości.
 2. Kliknij **Stawki i tolerancje…** przy opcji kosztowej. Formularz stosuje wszystkie zmiany
@@ -48,7 +50,7 @@ porównać tę wartość z kolumną kosztu oraz statusem optimum w rzeczywistym 
 
 Na Gantcie linia kropkowana oznacza d, a dodatkowa przerywana oznacza d + c,
 gdy tolerancja jest dodatnia. Czerwone obramowanie nadal oznacza rzeczywiste
-opóźnienie, także gdy kara wynosi zero. Wszystkie zakładki zachowują wspólną
+opóźnienie, także gdy kara wynosi zero. Wybrane wykresy zachowują wspólną
 skalę, kolory, kryterium i parametry kosztowe.
 
 ## Kryteria i potwierdzenie optimum

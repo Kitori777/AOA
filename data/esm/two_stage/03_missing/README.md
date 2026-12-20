@@ -2,4 +2,8 @@
 
 Z3 nie ma elementu X; jego częściowa rezerwacja nie blokuje innych.
 
-5 zlecenia, 2 maszyna/maszyny. Dane magazynowe są demonstracyjne. KIT/SHARED to komponenty montażowe; dostępność surowych arkuszy jest założeniem modelu publikacji. Rezerwacje porządkujemy po terminie, następnie identyfikatorze, a partie po chwili dostępności i numerze. Pliki nie są zmieniane przez obliczenia.
+Wczytaj [03_missing.csv](03_missing.csv). Liczba zleceń wynosi 5, a liczba maszyn wynosi 2. Pozostaw pliki `bom.csv` i `inventory.csv` w tym samym katalogu.
+
+Dane magazynowe są demonstracyjne. Program rezerwuje komponenty według terminu i identyfikatora zlecenia. Partie pobiera według chwili dostępności i numeru. Obliczenia nie zmieniają plików.
+
+[Instrukcja i oczekiwane wyniki](../README.md)

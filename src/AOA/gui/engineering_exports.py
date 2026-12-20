@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 
 from AOA.core.esm_costs import OBJECTIVES
 from AOA.core.esm_project import ESM_TIME_MODES, esm_tree_counts
+from AOA.core.flowshop import FlowShopResult
 from AOA.core.sheet_waste import waste_description
 
 METHOD_LABELS = {
@@ -25,6 +26,7 @@ METHOD_LABELS = {
 }
 
 PROOF_LABELS = {
+    "NO_ADMITTED_JOBS": "brak dopuszczonych zleceń",
     "OUTSIDE_STO_LIMIT": "poza dopuszczalnym limitem STO + ε",
     "OPTIMAL_CONFIRMED": "optimum potwierdzone",
     "GAP_TO_OPTIMUM": "wynik gorszy od potwierdzonego optimum",
@@ -69,8 +71,10 @@ def _risk(result: dict) -> tuple[dict, str]:
 def comparison_rows(results: list[dict], context: EngineeringContext) -> list[dict]:
     rows = []
     for rank, result in enumerate(results, 1):
-        counts = esm_tree_counts(result)
         solution = result.get("flowshop_solution")
+        if not isinstance(solution, FlowShopResult):
+            solution = None
+        counts = esm_tree_counts(result) if solution else {}
         risk, series = _risk(result)
         available = risk.get("available", False)
         rows.append(
@@ -78,12 +82,13 @@ def comparison_rows(results: list[dict], context: EngineeringContext) -> list[di
                 **_context_row(context),
                 "miejsce": rank,
                 "metoda": METHOD_LABELS[result["method"]],
-                "kolejnosc": " -> ".join(result["order"]),
+                "kolejnosc": " -> ".join(result.get("scheduled_order", result["order"])),
+                "kolejnosc_poczatkowa_heurystyki": " -> ".join(result.get("heuristic_seed", [])),
                 "sto_min": result["sto"],
                 "koszt_opoznien_jp": result.get("total_tardiness_cost", ""),
                 "koniec_min": result["completion_total"],
                 "odpad_kg": result.get("total_waste_kg", 0),
-                "odpad_arkuszy_pct": result.get("sheet_waste_pct", ""),
+                "odpad_arkuszy_pct": result.get("sheet_waste_pct", "") if result["order"] else "",
                 "strata_procesu_arkuszy_pct": result.get("sheet_process_loss_pct", ""),
                 "niewykorzystana_powierzchnia_pct": result.get("sheet_unused_pct", ""),
                 "liczba_arkuszy": result.get("sheets_used", ""),
@@ -120,6 +125,13 @@ def comparison_rows(results: list[dict], context: EngineeringContext) -> list[di
                 "p90_sto_min": risk.get("p90_lateness_min", "") if available else "",
                 "sredni_koszt_jp": risk.get("mean_tardiness_cost", "") if available else "",
                 "p90_kosztu_jp": risk.get("p90_tardiness_cost", "") if available else "",
+                "srednie_sto_mc_min": risk.get("mean_lateness_min", "") if available else "",
+                "kryterium_ryzyka_wyboru": result.get("risk_summary", {}).get("selection_metric", ""),
+                "ocena_ryzyka_wyboru": result.get("risk_summary", {}).get("selection_score", ""),
+                "partie_z_ryzykiem": risk.get("delivery_lots", 0) if available else "",
+                "udzial_prob_z_opozniona_dostawa": risk.get("delivery_delay_probability", "")
+                if available
+                else "",
                 "seria_mc": series if available else "",
                 "liczba_symulacji": risk.get("iterations", "") if available else "",
                 "ziarno_mc": risk.get("seed", "") if available else "",
@@ -179,6 +191,21 @@ def operation_rows(results: list[dict], context: EngineeringContext) -> list[dic
     return rows
 
 
+def most_plan_description(result: dict) -> str:
+    unit = "j.p." if result["objective"] == "cost" else "min"
+    first = " → ".join(result["initial_order"])
+    rule = (
+        "Najpierw sprawdzamy zlecenia bez opóźnienia w oszacowaniu dla ostatniej maszyny"
+        if result.get("machine_count", 1) > 1
+        else "Najpierw sprawdzamy zlecenia bez opóźnienia"
+    )
+    return (
+        f"Pierwszy plan MOST: {first} ({result['initial_objective']:g} {unit}). "
+        f"Drzewo budujemy od końca. {rule}, "
+        "a w każdej grupie wybieramy najmniejsze q = p + r."
+    )
+
+
 def format_result_description(result: dict, context: EngineeringContext) -> str:
     status = PROOF_LABELS.get(result.get("optimality_status", ""), "brak oceny optimum")
     lines = [
@@ -192,10 +219,12 @@ def format_result_description(result: dict, context: EngineeringContext) -> str:
             f"{job_id}: {p['rate_per_min']:g} j.p./min, {p['grace_min']:g} min"
             for job_id, p in json.loads(context.cost_parameters_json).items()
         ),
-        f"Kolejność: {' -> '.join(result['order'])}.",
+        f"Kolejność: {' -> '.join(result.get('scheduled_order', result['order']))}.",
         f"STO: {result['sto']:g} min; koniec produkcji: {result['completion_total']:g} min; "
         f"{waste_description(result)}.",
     ]
+    if result["method"] == "MOST" and "initial_order" in result:
+        lines.append(most_plan_description(result))
     if result.get("waste_model") == "sheets" and result.get("minimum_sto_min") is not None:
         lines.append(
             f"STOmin={result['minimum_sto_min']:g} min; ε={result['epsilon_min']:g} min; "
@@ -205,15 +234,22 @@ def format_result_description(result: dict, context: EngineeringContext) -> str:
     if "elapsed_s" in result:
         lines.append(f"Czas obliczeń: {result['elapsed_s']:.3f} s.")
     if result.get("search_stop_reason"):
-        lines.append(f"MOpt — zatrzymanie: {result['search_stop_reason']}.")
+        lines.append(
+            f"{METHOD_LABELS[result['method']]} — zatrzymanie: {result['search_stop_reason']}."
+        )
     if result.get("unscheduled_count"):
         lines.append(
             f"Niezaplanowane zlecenia: {result['unscheduled_count']} "
             f"({', '.join(result.get('blocked_jobs', []))}). "
-            "STO i koszt dotyczą tylko zaplanowanej części."
+            "STO, koszt i odpad dotyczą tylko zaplanowanej części."
         )
     risk, series = _risk(result)
     if risk.get("available"):
+        if risk.get("delivery_lots"):
+            lines.append(
+                f"Partie z ryzykiem opóźnienia: {risk['delivery_lots']}. "
+                f"Co najmniej jedna spóźniona dostawa w {risk['delivery_delay_probability']:.1%} prób."
+            )
         if "mean_tardiness_cost" in risk:
             lines.append(
                 f"Monte Carlo — {series}: średni koszt {risk['mean_tardiness_cost']:.2f} j.p.; P90 kosztu {risk['p90_tardiness_cost']:.2f} j.p."
@@ -232,6 +268,7 @@ def component_rows(results: list[dict], context: EngineeringContext) -> list[dic
         [
             {
                 **_context_row(context),
+                "pozycja_rezerwacji": r.get("queue_position", ""),
                 "zlecenie": r["job_id"],
                 "produkt": r["product_id"],
                 "ilosc": r["quantity"],
@@ -241,7 +278,9 @@ def component_rows(results: list[dict], context: EngineeringContext) -> list[dic
                 "rezerwacje_json": json.dumps(r["reservations"], ensure_ascii=False),
                 "zweryfikowano_bom": r["verified"],
             }
-            for r in results[0].get("component_queue", [])
+            for r in sorted(
+                results[0].get("component_queue", []), key=lambda row: row.get("queue_position", 0)
+            )
         ]
         if results
         else []

@@ -81,7 +81,12 @@ def test_esm_rejects_algorithms_outside_engineering_mode() -> None:
 def test_esm_menu_contains_articles_and_small_teaching_examples() -> None:
     scenarios = list_esm_scenarios("data/esm")
 
-    assert len(scenarios) == 34
+    assert len(scenarios) == 52
+    queues = [s for s in scenarios if s.label.startswith("Dwie kolejki ")]
+    assert [int(s.path.name[:2]) for s in queues] == list(range(1, 20))
+    assert {s.path.name for s in scenarios if s.path.parent.name == "dylewski"} == {
+        f"Dylewski_1M_Przyklad_{i}.csv" for i in range(1, 5)
+    }
     assert any(s.path.name == "mper_2017_rys_11.csv" and s.machine_count == 2 for s in scenarios)
     assert all(
         s.path.name == "esm_jobs.csv"

@@ -38,5 +38,117 @@
     "jobs": 4,
     "description": "Czasy ART3/ESM, powierzchnie MPER 2014, wariant stawek ART3 W5; autorska synteza.",
     "synthetic_components": true
+  },
+  {
+    "id": "06_line_m2",
+    "file": "06_line_m2/06_line_m2.csv",
+    "machines": 2,
+    "jobs": 4,
+    "description": "Pełny magazyn. Porównaj oczekiwanie na M2 i karę za Z2 z przykładem 07.",
+    "synthetic_components": true
+  },
+  {
+    "id": "07_line_m3",
+    "file": "07_line_m3/07_line_m3.csv",
+    "machines": 3,
+    "jobs": 4,
+    "description": "Do linii z 06 dochodzi M3. Z2 zajmuje ją przez 11 minut i ma stawkę 5 j.p./min.",
+    "synthetic_components": true
+  },
+  {
+    "id": "08_split_delivery",
+    "file": "08_split_delivery/08_split_delivery.csv",
+    "machines": 3,
+    "jobs": 4,
+    "description": "Z1 potrzebuje dwóch KIT i jednego X. Drugi KIT dociera w 8. minucie, X w 16.",
+    "synthetic_components": true
+  },
+  {
+    "id": "09_missing_x",
+    "file": "09_missing_x/09_missing_x.csv",
+    "machines": 3,
+    "jobs": 4,
+    "description": "Jak w 08, lecz bez X. Z1 nie pobiera KIT, więc Z2 może ruszyć od razu.",
+    "synthetic_components": true
+  },
+  {
+    "id": "10_x123",
+    "file": "10_x123/10_x123.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Pełny magazyn. X1, X2 i X3 dostępne od początku.",
+    "synthetic_components": true
+  },
+  {
+    "id": "11_no_x2",
+    "file": "11_no_x2/11_no_x2.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "X1 i X3 dostępne. Brak X2 i dostawy do Z2.",
+    "synthetic_components": true
+  },
+  {
+    "id": "12_x2_min4",
+    "file": "12_x2_min4/12_x2_min4.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "X2 dociera w 4. minucie, podczas wykonania Z1.",
+    "synthetic_components": true
+  },
+  {
+    "id": "13_x2_min6",
+    "file": "13_x2_min6/13_x2_min6.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "X2 dociera dokładnie przy zakończeniu Z1 w 6. minucie.",
+    "synthetic_components": true
+  },
+  {
+    "id": "14_x2_min8",
+    "file": "14_x2_min8/14_x2_min8.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "X2 dociera w 8. minucie. Porównaj oczekiwanie z rozpoczęciem Z3.",
+    "synthetic_components": true
+  },
+  {
+    "id": "15_x2_min25",
+    "file": "15_x2_min25/15_x2_min25.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Późna dostawa X2 w 25. minucie. Z1 i Z3 można wykonać wcześniej.",
+    "synthetic_components": true
+  },
+  {
+    "id": "16_no_x1",
+    "file": "16_no_x1/16_no_x1.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Brak X1. Dostępne X2 i X3.",
+    "synthetic_components": true
+  },
+  {
+    "id": "17_no_x3",
+    "file": "17_no_x3/17_no_x3.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Brak X3. Dostępne X1 i X2.",
+    "synthetic_components": true
+  },
+  {
+    "id": "18_only_x2",
+    "file": "18_only_x2/18_only_x2.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Tylko X2 na stanie. Można wykonać wyłącznie Z2.",
+    "synthetic_components": true
+  },
+  {
+    "id": "19_empty",
+    "file": "19_empty/19_empty.csv",
+    "machines": 1,
+    "jobs": 3,
+    "description": "Pusty magazyn bez dostaw. Żadne zlecenie nie może ruszyć.",
+    "synthetic_components": true
   }
 ]

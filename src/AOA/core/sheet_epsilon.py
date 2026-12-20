@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from math import ceil, isfinite
 from time import perf_counter
 
+from AOA.core.engineering_methods import ready_edd_dispatch
 from AOA.core.flowshop import (
     FlowShopResult,
     advance_flowshop,
@@ -294,26 +295,21 @@ def evaluate_sheet_methods(
                 tuple(by_id[j.job_id] for j in flowshop_order(jobs, method, n_machines))
             )
         else:
-            seeds = [
-                incumbent,
-                tuple(range(len(jobs))),
-                tuple(
+            if method == "COMPONENT_READY_EDD":
+                primary = tuple(by_id[j.job_id] for j in ready_edd_dispatch(jobs, n_machines))
+            elif method == "ECO_WASTE":
+                primary = tuple(
                     sorted(
                         range(len(jobs)),
                         key=lambda i: (-areas[i], jobs[i].deadline, jobs[i].job_id),
                     )
-                ),
-            ]
-            if method == "COMPONENT_READY_EDD":
-                seeds.append(
-                    tuple(
-                        sorted(
-                            range(len(jobs)),
-                            key=lambda i: (jobs[i].components_ready_h, jobs[i].deadline),
-                        )
-                    )
                 )
+            else:
+                raise ValueError(f"Metoda {method} nie obsługuje odpadu arkuszy.")
+            # Always keep a feasible seed, including when the improvement budget expires.
+            seeds = dict.fromkeys((primary, incumbent, tuple(range(len(jobs)))))
             result = min((improve(order) for order in seeds), key=flowshop_key)
+            result["heuristic_seed"] = [jobs[i].job_id for i in primary]
         result.update(
             method=method,
             elapsed_s=perf_counter() - started,

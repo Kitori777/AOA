@@ -27,6 +27,7 @@ from AOA.core.flowshop import (
     solve_flowshop,
     validate_flowshop,
 )
+from AOA.core.monte_carlo import MonteCarloConfig, SimulationControl
 from AOA.core.most import MOST_REQUIREMENTS, solve_most
 from AOA.core.optimization.models import Job
 from AOA.core.sheet_waste import attach_sheet_usage
@@ -87,6 +88,20 @@ ESM_SCENARIO_LABELS: dict[str, str] = {
     "03_missing.csv": "Dwie kolejki 3 | brak jednego komponentu | 5 zleceń, 2 maszyny",
     "04_shared.csv": "Dwie kolejki 4 | wspólny zapas | 4 zlecenia, 2 maszyny",
     "05_tradeoff.csv": "Dwie kolejki 5 | termin, koszt i arkusze | 4 zlecenia, 1 maszyna",
+    "06_line_m2.csv": "Dwie kolejki 6 | MOST, oczekiwanie na M2 | 4 zlecenia, 2 maszyny",
+    "07_line_m3.csv": "Dwie kolejki 7 | MOST, dodatkowa M3 | 4 zlecenia, 3 maszyny",
+    "08_split_delivery.csv": "Dwie kolejki 8 | dostawy w 8. i 16. minucie | 4 zlecenia, 3 maszyny",
+    "09_missing_x.csv": "Dwie kolejki 9 | brak X i zwolnienie KIT | 4 zlecenia, 3 maszyny",
+    "10_x123.csv": "Dwie kolejki 10 | X1, X2, X3 na stanie | 1 maszyna",
+    "11_no_x2.csv": "Dwie kolejki 11 | X1 i X3 na stanie, brak X2 | 1 maszyna",
+    "12_x2_min4.csv": "Dwie kolejki 12 | dostawa X2 w 4. minucie | podczas Z1",
+    "13_x2_min6.csv": "Dwie kolejki 13 | dostawa X2 w 6. minucie | koniec Z1",
+    "14_x2_min8.csv": "Dwie kolejki 14 | dostawa X2 w 8. minucie | po Z1",
+    "15_x2_min25.csv": "Dwie kolejki 15 | dostawa X2 w 25. minucie | przestój",
+    "16_no_x1.csv": "Dwie kolejki 16 | brak X1, dostępne X2 i X3",
+    "17_no_x3.csv": "Dwie kolejki 17 | brak X3, dostępne X1 i X2",
+    "18_only_x2.csv": "Dwie kolejki 18 | tylko X2 na stanie",
+    "19_empty.csv": "Dwie kolejki 19 | pusty magazyn, brak dostaw",
     "mper_2014_sheet_waste.csv": "MPER 2014 | odpad arkuszy | ε=10 min | 2 arkusze, odpad 20%",
     "mper_2017_rys_11.csv": "MPER 2017 | rys. 11, termin Z4=40 min | 2 maszyny | 9 bloków",
     "esm_jobs.csv": "START: esm_jobs.csv - jeden czas zlecenia",
@@ -135,6 +150,7 @@ class EsmTreeNode:
     cut_reason: str = ""
     lower_bound: float | None = None
     mt_reference: bool = False
+    decision_rows: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,7 +208,8 @@ def list_esm_scenarios(directory: str | Path) -> list[EsmScenario]:
             item.path.name != ESM_DEFAULT_SCENARIO,
             item.path.name != "ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv",
             not item.label.startswith("ART3 |"),
-            item.job_count,
+            item.label.startswith("Dwie kolejki "),
+            int(item.path.name[:2]) if item.label.startswith("Dwie kolejki ") else item.job_count,
             item.label,
         ),
     )
@@ -250,6 +267,9 @@ def dataframe_to_esm_jobs(frame: pd.DataFrame) -> list[Job]:
             for column in ("koszt_opoznienia_na_min", "dopuszczalne_opoznienie_min")
         )
         has_sheets = "powierzchnia_arkusza_pct" in frame.columns
+        loss = _optional_nonnegative_number(row, "strata_procesu_arkusza_pct", row_number)
+        if loss and not has_sheets:
+            raise ValueError(f"Wiersz {row_number}: strata wymaga powierzchnia_arkusza_pct.")
         job_type = FlowShopJob if machine_times or has_costs or has_sheets else Job
         jobs.append(
             job_type(
@@ -284,7 +304,9 @@ def dataframe_to_esm_jobs(frame: pd.DataFrame) -> list[Job]:
                 )
             sheet_job = jobs[-1]
             assert isinstance(sheet_job, FlowShopJob)
-            jobs[-1] = replace(sheet_job, sheet_area_pct=area)
+            if area + loss > 100:
+                raise ValueError(f"Wiersz {row_number}: wyrób i strata przekraczają 100% arkusza.")
+            jobs[-1] = replace(sheet_job, sheet_area_pct=area, sheet_loss_pct=loss)
         if has_costs:
             assert isinstance(jobs[-1], FlowShopJob)
             jobs[-1] = replace(
@@ -322,6 +344,8 @@ def evaluate_esm_methods(
     objective: str = "sto",
     epsilon_min: float = 10.0,
     on_method: Callable[[str], None] | None = None,
+    mc_config: MonteCarloConfig | None = None,
+    mc_control: SimulationControl | None = None,
 ) -> list[dict]:
     if not jobs:
         raise ValueError("Brak zlecen do obliczen.")
@@ -380,6 +404,8 @@ def evaluate_esm_methods(
         objective=objective,
         epsilon_min=epsilon_min,
         on_method=on_method,
+        mc_config=mc_config,
+        mc_control=mc_control,
     )
     effective = esm_time_mode(jobs, n_machines, time_mode)
     for result in results:
@@ -398,8 +424,6 @@ def evaluate_esm_methods(
             all(getattr(job, "sheet_area_pct", None) is not None for job in prepared)
             and result.get("waste_model") != "sheets"
         ):
-            from AOA.core.sheet_waste import attach_sheet_usage
-
             attach_sheet_usage(result, prepared)
         if "flowshop_solution" in result:
             result["flowshop_solution"].evaluation["time_mode"] = effective
@@ -486,6 +510,8 @@ def evaluate_flowshop_methods(
     objective: str = "sto",
     epsilon_min: float = 10.0,
     on_method: Callable[[str], None] | None = None,
+    mc_config: MonteCarloConfig | None = None,
+    mc_control: SimulationControl | None = None,
 ) -> list[dict]:
     validate_flowshop(jobs, n_machines)
     validate_objective(objective)
@@ -526,7 +552,9 @@ def evaluate_flowshop_methods(
             evaluation["flowshop_solution"] = solved
             searches.append(solved)
         elif method == "ROBUST_MC":
-            evaluation = evaluate_robust_flowshop(jobs, n_machines=n_machines, objective=objective)
+            evaluation = evaluate_robust_flowshop(
+                jobs, n_machines=n_machines, objective=objective, config=mc_config, control=mc_control
+            )
         else:
             if method == "ECO_WASTE":
                 order = sequence_eco_flowshop(jobs, n_machines=n_machines, objective=objective)
@@ -565,17 +593,27 @@ def evaluate_flowshop_methods(
 
 
 def esm_method_warnings(jobs: list[Job], selected_methods: list[str]) -> list[str]:
+    if not jobs:
+        return ["Brak dopuszczonych zleceń. Nie wyznaczono harmonogramu ani odpadu."]
     if any(job.machine_times for job in jobs):
         warnings = [
             "Przeplyw: MO/MZO szereguja wedlug sumy czasow na wybranych maszynach. "
             "Opoznienie jest liczone po ostatniej operacji. Gotowosc komponentow i dodatkowe "
             "przezbrojenia obowiazuja wszystkie porownywane metody."
         ]
-        if "ECO_WASTE" in selected_methods and not any(
+        if all(getattr(j, "sheet_area_pct", None) is not None for j in jobs):
+            if len({j.material for j in jobs}) > 1:
+                warnings.append("Różne materiały. Pominięto wspólny bilans arkuszy.")
+            else:
+                warnings.append(
+                    "Odpad arkuszy obejmuje straty procesu i niewykorzystaną powierzchnię. "
+                    "100% odpowiada jednemu arkuszowi. Odpad w kg rozlicza się osobno."
+                )
+        elif "ECO_WASTE" in selected_methods and not any(
             j.material or j.shape or j.changeover_waste_kg for j in jobs
         ):
             warnings.append(
-                "ECO Waste: brak materialow lub zmian ksztaltu; odpad nie zalezy od kolejnosci."
+                "ECO Waste: bez zmian materiału i kształtu odpad w kg nie zależy od kolejności."
             )
         if "COMPONENT_READY_EDD" in selected_methods and not any(
             j.components_ready_h or j.stock_status != "READY" for j in jobs
@@ -682,7 +720,9 @@ def build_mopt_solution_tree(
             and solved.evaluation.get("waste_model") == "sheets"
         )
         and solved.confirmed
-        and not solved.evaluation["unscheduled_count"]
+        # A verified stock gate removes blocked jobs before solving. The article
+        # model still applies when every job in this subproblem is scheduled.
+        and {j.job_id for j in jobs} == set(solved.evaluation["scheduled_order"])
         and all(
             j.stock_status == "READY"
             and not (j.components_ready_h or j.setup_time or j.changeover_waste_kg)
@@ -770,22 +810,39 @@ def build_most_solution_tree(
         if best_path_only and len(path) < len(best):
             displayed_rows = [row for row in rows if row.index == best[len(path)]]
         comparisons = []
+        decision_rows = []
         for row in sorted(displayed_rows, key=lambda row: jobs[row.index].job_id):
             job = jobs[row.index]
             charge = f"{row.charge:g}"
+            penalty = job_penalty(job) if objective == "cost" else DelayPenalty()
             if objective == "cost":
-                rate = job_penalty(job).rate_per_min
+                rate = penalty.rate_per_min
                 if rate != 1:
                     charge = f"{row.tardiness:g}·{rate:g}={charge}"
             priority = f"q={row.priority:g}"
-            if row.tardiness == 0:
-                priority += " (priorytet 0)"
+            if row.tardiness == 0 and len(rows) > 1:
+                priority += " (bez opóźnienia)" if stages == 1 else " (a=0 w oszacowaniu)"
             comparisons.append(f"p({job.job_id})={charge}, r={row.reserve:g}, {priority}")
+            if stages == 1:
+                delta = f"{total:g}−{job.deadline:g}"
+                if penalty.grace_min:
+                    delta += f"−{penalty.grace_min:g}"
+                if row.tardiness == 0:
+                    delta = f"max({delta}, 0)"
+                if penalty.rate_per_min != 1:
+                    delta = f"({delta})·{penalty.rate_per_min:g}"
+                charge = f"{delta}={row.charge:g}"
+            estimate = f"C≥{row.completion_bound:g}, " if stages > 1 else ""
+            decision_rows.append(
+                (job.job_id, f"{estimate}p({job.job_id})={charge}, r={row.reserve:g}, {priority}")
+            )
         notes = []
         cuts = {} if path_only else state["cuts"]
-        if cuts and not show_cut_blocks:
+        expanded = state["choice_cuts"] if show_cut_blocks else set()
+        inline = {i: cut for i, cut in cuts.items() if i not in expanded}
+        if inline:
             groups = []
-            for i, (bound, limit) in cuts.items():
+            for i, (bound, limit) in inline.items():
                 immediate = accumulated + charges[i]
                 expression = (
                     f"{accumulated:g}+{charges[i]:g}="
@@ -793,7 +850,10 @@ def build_most_solution_tree(
                     else "LB="
                 )
                 relation = "=" if round(bound, 9) == round(limit, 9) else ">"
-                groups.append(f"{jobs[i].job_id}: {expression}{bound:g}{relation}{limit:g}")
+                if show_cut_blocks:
+                    notes.append(f"{jobs[i].job_id} ×  {expression}{bound:g} {relation} {limit:g}")
+                else:
+                    groups.append(f"{jobs[i].job_id}: {expression}{bound:g}{relation}{limit:g}")
             notes.extend(
                 "Odcięcia: " + ", ".join(groups[i : i + 3]) for i in range(0, len(groups), 3)
             )
@@ -801,11 +861,24 @@ def build_most_solution_tree(
         score = accumulated
         if leaf:
             sequence = [jobs[i] for i in (rows[0].index, *reversed(path))]
-            score = objective_value(
-                evaluate_flowshop(sequence, n_machines=stages, objective=objective)
-            )
+            plan = evaluate_flowshop(sequence, n_machines=stages, objective=objective)
+            score = objective_value(plan)
             schedule = ", ".join(job.job_id for job in sequence)
             unit = "j.p." if objective == "cost" else "min"
+            if stages > 1:
+                # The optimistic candidate charges need not add up to the
+                # actual schedule once waiting between machines is known.
+                final = [step for step in plan["steps"] if step["final_operation"]]
+                times = ", ".join(f"{step['completion_time']:g}" for step in final)
+                field = "tardiness_cost" if objective == "cost" else "tardiness_positive"
+                terms = "+".join(f"{step[field]:g}" for step in final)
+                notes.extend(
+                    [
+                        f"LB={accumulated:g}+{rows[0].charge:g}={state['bound']:g}",
+                        f"C na M{stages} = ({times}) min",
+                        f"{metric}={terms}={score:g} {unit}",
+                    ]
+                )
             notes.insert(0, f"({schedule}), {metric}={score:g} {unit}")
         if not path_only and not path and len(paths) < solution.visited:
             notes.append(f"Widok obejmuje {len(paths)} z {solution.visited} odwiedzonych bloków.")
@@ -825,22 +898,31 @@ def build_most_solution_tree(
                 status="best" if path in preferred else "pokonany",
                 score=score,
                 article_lines=lines,
-                cut_orders=() if show_cut_blocks else tuple(jobs[i].job_id for i in cuts),
+                cut_orders=tuple(jobs[i].job_id for i in inline),
+                decision_rows=tuple(decision_rows),
                 lower_bound=state["bound"],
                 mt_reference=show_mt and bool(path) and path == mt[: len(path)],
             )
         )
-        if not show_cut_blocks:
-            continue
         for i, (bound, limit) in cuts.items():
+            if i not in expanded:
+                continue
             duration = jobs[i].machine_times[0]
             partial = accumulated + charges[i]
             remaining = sorted(charges.keys() - {i}, key=lambda j: jobs[j].job_id)
             remaining_time = sum(jobs[j].machine_times[0] for j in remaining)
             lines = [f"{duration_symbol}′={total:g}−{duration:g}={remaining_time:g}", ""]
             bound_expression = f"LB={bound:g}"
-            if stages == 1:
-                lines[0] += f", {symbol}={accumulated:g}+{charges[i]:g}={partial:g}"
+            lines[0] += f", {symbol}={accumulated:g}+{charges[i]:g}={partial:g}"
+            if round(partial, 9) > limit:
+                # The alternative was open on entry. No extra operation was
+                # needed to reject it after a better plan had been found.
+                lines[1] = f"Przy wejściu: {partial:g} ≤ {state['entry_limit']:g}"
+                bound_expression = f"Po poprawie: {partial:g}"
+                bound = partial
+            elif stages > 1:
+                lines[1] = f"Po uwzględnieniu kolejności na M1–M{stages}"
+            else:
                 charges_after_cut = []
                 formulas = []
                 for j in remaining:
@@ -1074,7 +1156,7 @@ def _article_mopt_tree(
                     chosen=chosen,
                     leaf=leaf,
                     status="best" if chosen else "pokonany",
-                    score=score if leaf and not sheets else kop,
+                    score=usage["sheet_waste_pct"] if leaf and sheets else score if leaf else kop,
                 )
             )
         cuts = []
@@ -1180,7 +1262,9 @@ def _flowshop_tree(
                         step["completion_time"] for step in result["steps"][-stages:]
                     ),
                     "sto": result["sto"],
-                    "objective_value": result["sheet_waste_pct"]
+                    "objective_value": result["sheet_waste_pct"] - (
+                        result["steps"][-1]["sheet_reserve_pct"] if len(path) < scheduled_count else 0
+                    )
                     if sheets
                     else objective_value(result),
                     "bound": None,
@@ -1224,7 +1308,7 @@ def _flowshop_tree(
         availability = ", ".join(f"M{i + 1}={t:g}" for i, t in enumerate(state["available"]))
         if not path:
             details = (
-                f"{solved.evaluation['machine_count']} maszyn | {solved.evaluation['search_status']}\n"
+                f"Liczba maszyn: {solved.evaluation['machine_count']} | {solved.evaluation['search_status']}\n"
                 f"{metric}={objective_value(solved.evaluation):g}; LB={solved.lower_bound:g}\n"
                 f"STO={solved.evaluation['sto']:g} min\n"
                 f"Stany={solved.visited}; odciete={solved.pruned}\n"

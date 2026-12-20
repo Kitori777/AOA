@@ -7,6 +7,7 @@ changed. Risk refers to fixed-order, pause-and-resume execution scenarios.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from math import sqrt
@@ -23,7 +24,9 @@ from AOA.core.flowshop import (
 )
 from AOA.core.machine_catalog import MachineSpec
 from AOA.core.monte_carlo import (
+    DeliveryRisk,
     MonteCarloConfig,
+    SimulationControl,
     default_queue_machine_specs,
     simulate_schedule_risk,
 )
@@ -143,15 +146,8 @@ def sequence_eco_flowshop(
     return _refine(seeds, n_machines, retained=retained, objective=objective) + blocked
 
 
-def sequence_component_ready_flowshop(
-    jobs: Sequence[Job],
-    *,
-    n_machines: int,
-    retained: list[list[Job]] | None = None,
-    objective: str = "sto",
-) -> list[Job]:
-    validate_flowshop(jobs, n_machines)
-    active, blocked = _partition(jobs)
+def ready_edd_dispatch(active: Sequence[Job], n_machines: int) -> list[Job]:
+    """Rebuild the ready set at every M1 release, before local improvement."""
     remaining = list(active)
     dispatch: list[Job] = []
     available = (0.0,) * n_machines
@@ -162,8 +158,20 @@ def sequence_component_ready_flowshop(
         available, _setups = advance_flowshop(available, job, dispatch[-1] if dispatch else None)
         dispatch.append(job)
         remaining.remove(job)
+    return dispatch
+
+
+def sequence_component_ready_flowshop(
+    jobs: Sequence[Job],
+    *,
+    n_machines: int,
+    retained: list[list[Job]] | None = None,
+    objective: str = "sto",
+) -> list[Job]:
+    validate_flowshop(jobs, n_machines)
+    active, blocked = _partition(jobs)
     seeds = [
-        dispatch,
+        ready_edd_dispatch(active, n_machines),
         sorted(active, key=lambda j: (j.components_ready_h, j.deadline, j.job_id)),
         flowshop_order(active, "MT", n_machines),
     ]
@@ -225,6 +233,8 @@ def _choose_robust(
     n_machines: int,
     machines: Sequence[MachineSpec] | None = None,
     config: MonteCarloConfig | None = None,
+    deliveries: dict[str, tuple[DeliveryRisk, ...]] | None = None,
+    control: SimulationControl | None = None,
 ) -> dict:
     configuration = (config or MonteCarloConfig()).normalized()
     specs = (
@@ -240,7 +250,7 @@ def _choose_robust(
         raise ValueError("Profile ryzyka musza obejmowac maszyny o identyfikatorach 1...m.")
     best = None
     best_key = None
-    for evaluation in candidates:
+    for candidate_index, evaluation in enumerate(candidates):
         cost_mode = evaluation.get("objective", "sto") == "cost"
         waste_mode = evaluation.get("objective") == "waste"
         penalties = {
@@ -266,19 +276,36 @@ def _choose_robust(
                 float("inf"),
             )
         else:
-            risk = simulate_schedule_risk(events, specs, configuration, **risk_kwargs)
+            risk = simulate_schedule_risk(
+                events,
+                specs,
+                configuration,
+                deliveries=deliveries,
+                control=control,
+                series_index=candidate_index,
+                series_count=len(candidates) + 1,
+                **risk_kwargs,
+            )
             summary = _risk_in_minutes(risk.summary)
             summary["available"] = True
-            late = summary["mean_tardiness_cost"] if cost_mode else summary["mean_lateness_min"]
-            late_p90 = summary["p90_tardiness_cost"] if cost_mode else summary["p90_lateness_min"]
-            finish = summary["mean_makespan_min"]
+            # Compare unrounded observations. The public hour summary is rounded for display.
+            samples = (
+                risk.runs["total_tardiness_cost"]
+                if cost_mode
+                else risk.runs["total_lateness_h"] * 60
+            )
+            late = float(samples.mean())
+            late_p90 = float(samples.quantile(0.9))
+            finish = float(risk.runs["makespan_h"].mean()) * 60
+            finish_p90 = float(risk.runs["makespan_h"].quantile(0.9)) * 60
             key = (
                 evaluation["unscheduled_count"],
                 late + configuration.risk_aversion * max(0.0, late_p90 - late),
                 evaluation["total_waste_kg"],
-                finish
-                + configuration.risk_aversion * max(0.0, summary["p90_makespan_min"] - finish),
+                finish + configuration.risk_aversion * max(0.0, finish_p90 - finish),
             )
+            summary["selection_metric"] = "cost" if cost_mode else "sto"
+            summary["selection_score"] = key[1]
             result = {
                 **evaluation,
                 "risk_summary": summary,
@@ -310,6 +337,10 @@ def _choose_robust(
             _events_in_hours(best),
             specs,
             replace(configuration, seed=configuration.seed + 1),
+            deliveries=deliveries,
+            control=control,
+            series_index=len(candidates),
+            series_count=len(candidates) + 1,
             **validation_kwargs,
         )
         validation = {
@@ -335,6 +366,7 @@ def evaluate_robust_flowshop(
     machines: Sequence[MachineSpec] | None = None,
     config: MonteCarloConfig | None = None,
     objective: str = "sto",
+    control: SimulationControl | None = None,
 ) -> dict:
     validate_flowshop(jobs, n_machines)
     validate_objective(objective)
@@ -360,7 +392,24 @@ def evaluate_robust_flowshop(
         evaluate_flowshop(order, n_machines=n_machines, objective=objective)
         for order in unique.values()
     ]
-    return _choose_robust(candidates, n_machines=n_machines, machines=machines, config=config)
+    deliveries = {}
+    for job in active:
+        record = json.loads(getattr(job, "component_record_json", "") or "{}")
+        shipments = tuple(
+            DeliveryRisk(r["lot_id"], r["available_at_min"], r["delay_probability"], r["delay_min"])
+            for r in record.get("reservations", [])
+            if r.get("delay_probability")
+        )
+        if shipments:
+            deliveries[job.job_id] = shipments
+    return _choose_robust(
+        candidates,
+        n_machines=n_machines,
+        machines=machines,
+        config=config,
+        deliveries=deliveries,
+        control=control,
+    )
 
 
 def evaluate_robust_parallel(jobs: list[Job], *, n_machines: int) -> dict:

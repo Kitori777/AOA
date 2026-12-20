@@ -44,6 +44,7 @@ class MostCandidate:
     tardiness: float
     reserve: float
     charge: float
+    completion_bound: float
 
     @property
     def priority(self) -> float:
@@ -116,7 +117,11 @@ def solve_most(
             difference = max(0.0, completion - dues[i])
             rows.append(
                 MostCandidate(
-                    i, difference, reserves[i], penalties[i].charge(completion, jobs[i].deadline)
+                    i,
+                    difference,
+                    reserves[i],
+                    penalties[i].charge(completion, jobs[i].deadline),
+                    completion,
                 )
             )
         return tuple(
@@ -150,6 +155,7 @@ def solve_most(
             "candidates": rows,
             "bound": accumulated + min(row.charge for row in rows),
             "cuts": {},
+            "choice_cuts": set(),
         }
 
     # The first full path supplies a feasible result even with a zero search budget.
@@ -275,6 +281,8 @@ def solve_most(
             return
         result.visited += 1
         state = block(remaining, accumulated)
+        # A sibling may improve the incumbent before this block is revisited.
+        state["entry_limit"] = best_key[0]
         if len(result.trace) < 500:
             result.trace[path] = state
         rows = state["candidates"]
@@ -313,8 +321,15 @@ def solve_most(
                     waste += min(transitions[i][row.index] for i in rest)
                     waste += sum(transitions[a][b] for b, a in pairwise(child))
                 tie = (round(waste, 9), round(end_bound, 9)) >= best_key[1:]
-            if higher or tie:
+            # The first MOST descent was already evaluated before trying MT/MO/MZO.
+            # A better external incumbent must not turn its edges into cuts.
+            if child not in seed_trace and (higher or tie):
                 state["cuts"][row.index] = (bound, threshold)
+                partial = round(next_score, 9)
+                if partial <= state["entry_limit"] and (
+                    partial > threshold or round(bound, 9) > partial
+                ):
+                    state["choice_cuts"].add(row.index)
                 result.pruned += 1
                 continue
             visit(child, rest, next_score)

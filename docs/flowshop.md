@@ -2,17 +2,16 @@
 
 Główny plik: `data/esm/esm_jobs.csv`. Zachowuje jeden czas na zlecenie.
 Po uruchomieniu strony wybrane są 3 maszyny i metody MT, MO, MZO, MOpt.
-Plik z czasami operacji ustawia liczbę maszyn z CSV.
-Program tworzy operacje w pamięci podczas obliczeń; CSV nie jest zmieniany.
+Wybór przykładu z listy ustawia przypisaną mu liczbę maszyn. Aby odtworzyć
+jednomaszynowy przykład MOST, wybierz **START** z listy lub ustaw 1 maszynę.
+Program tworzy operacje w pamięci bez zmiany CSV.
 
 ## Jeden plik i liczba maszyn wybierana w programie
 
 Przycisk **Utwórz wykresy Gantta (2 × 2)** uruchamia obliczenia, jeżeli nie ma
-wyników dla wszystkich zaznaczonych metod. Następnie pokazuje wszystkie te
-metody, po cztery na zakładkę: domyślne MT/MO/MZO/MOpt mieszczą się razem,
-a wszystkie siedem metod na dwóch zakładkach. Wybór jednego wiersza w rankingu
-nie ogranicza tego porównania. Wykresy skalują się razem z oknem i mają wspólną
-skalę czasu oraz kolory również między zakładkami.
+wyników dla wszystkich zaznaczonych metod. W oknie wykresów zaznacz od jednej
+do czterech metod i kliknij **Pokaż wybrane**. Wybór jednego wiersza w rankingu
+nie ogranicza tego porównania. Wykresy mają wspólną skalę czasu i kolory zleceń.
 Każde zlecenie przechodzi kolejno przez wszystkie wybrane maszyny.
 Nie są to maszyny równoległe przyjmujące po jednym całym zleceniu.
 
@@ -23,7 +22,8 @@ Wybór sposobu liczenia czasu pozwala porównać dwa jawne założenia:
 * **Pełny czas na każdej maszynie**: każdy etap trwa p, więc suma wynosi m·p.
 
 Oba warianty wybiera się w ustawieniach czasu; czytają ten sam
-`esm_jobs.csv`. Lista przykładów zawiera główny plik i 21 zestawów z publikacji.
+`esm_jobs.csv`. [Lista 52 przykładów](../data/esm/README.md) obejmuje też
+przypadki z dwiema kolejkami i analizę „co jeśli”.
 Podział jest założeniem modelowym, a nie wyznaczeniem nieznanych
 technologicznych czasów z pomiarów. Czasy nie są zaokrąglane przed obliczeniami.
 Gotowość komponentów nadal blokuje M1, a STO naliczamy tylko po ostatnim etapie.
@@ -122,7 +122,45 @@ gdy maszyna zwolni się później. Uzyskany czas służy do obliczenia aᵢ.
 Zapas czasu uwzględnia wszystkie operacje kandydata. Dolne ograniczenie
 odtwarza sufiks od optymistycznych chwil zwolnienia każdej maszyny po
 prefiksie. Wartość pełnego planu pochodzi z harmonogramu całej trasy.
+Zapis „C≥12” oznacza, że zlecenie zakończy się najwcześniej w 12. minucie.
+Wartość a = 0 przy takim oszacowaniu daje pierwszeństwo przy wyborze, ale
+ostateczne oczekiwanie na kolejnych maszynach może zwiększyć opóźnienie.
+Przykłady [Dwie kolejki 6 i 7](../data/esm/two_stage/README.md) pozwalają
+sprawdzić tę samą produkcję przed dodaniem M3 i po jej dodaniu.
 Definicje i uzasadnienie ograniczeń opisuje [podrozdział MOST](Podrozdzial_MOST.pdf).
+
+### Jak czytać drzewo MOST
+
+Kliknij **Utwórz drzewo MOST**. Tytuł okna zawiera metodę, rodzaj widoku i nazwę
+przykładu. Numery B pokazują kolejność rozwijania widocznych bloków. Zielona
+ścieżka prowadzi do najlepszego znalezionego planu. Gdy w danym bloku metoda
+najpierw rozwinęła inną gałąź, dopisek „pierwszy wybór” wskazuje tę gałąź.
+Drzewo powstaje od końca, a kolejność w liściu czyta się od początku produkcji.
+Legenda zmienia się wraz z widokiem. Oznaczenie MT pojawia się tylko wtedy,
+gdy widać żółty fragment drzewa.
+
+- **Drzewo rozwiązań** zawiera bloki B. Przekreślone zlecenie oznacza odcięcie.
+- **Drzewo z blokami O** pokazuje, które opcje mieściły się w granicy kosztu
+  lub STO przy wejściu do danego bloku B. Blok O powstaje, jeśli taką opcję
+  odrzucono po znalezieniu lepszego planu w innej gałęzi albo po wyliczeniu
+  silniejszego dolnego ograniczenia. Bezpośrednie odcięcia pozostają przekreślone.
+  Rozwinięta gałąź, która dała gorszy pełny plan, zachowuje swoje bloki B.
+
+W **ART3, przykład 2, W2** przy wejściu do B3 obowiązuje granica 350 j.p.
+Tylko Z5 mieści się w tej granicy (270 + 80 = 350) i prowadzi do B4.
+Z4 (270 + 120 = 390) i Z3 (270 + 140 = 410) odpadają od razu.
+W widoku z blokami O widać te obliczenia na czerwono w B3.
+Na stronie 4 [opracowania MOST](Podrozdzial_MOST.pdf#page=4) opisano również
+pięć opcji, które odpadły później i otrzymały bloki O.
+
+W **Wszystkie drzewa i porównanie** można zestawić od jednego do czterech
+widoków z bieżącej sesji, także z różnych przykładów. Dla MOST dostępne są
+również **Pierwsza ścieżka** i **Najlepsza ścieżka**. Metody bez drzewa
+przeszukiwania pokazują kolejność wykonania zleceń w widoku **Ścieżka planu**.
+MOST zapisuje do 500 stanów oraz uzupełnia najlepszą ścieżkę. Rysunek pokazuje
+do 45 bloków B. Limit widoku nie ogranicza obliczeń.
+
+### START i ART3 na jednej maszynie
 
 W `esm_jobs.csv` priorytety początkowe dla Z1–Z4 wynoszą 170, 160, 80 i 130.
 MOST ustawia od końca Z3, Z1 i Z4. Pełny plan Z2 → Z4 → Z1 → Z3 daje STO 80 min.
@@ -130,13 +168,44 @@ Blok po ustawieniu Z1 na końcu ma bieżące STO 30 min. Jego trzy kontynuacje
 dają co najmniej 170, 90 i 140 min, więc zostają odcięte. Drzewo ma pięć
 bloków, w tym jeden liść z pełnym planem.
 
-Widok **Pierwsza ścieżka MOST** pokazuje cztery bloki tego harmonogramu.
-Przycisk **Pokaż drzewo przeszukania MOST** pokazuje również blok B5
-i odcięcia. CSV podaje osobno liczbę bloków pierwszej ścieżki oraz jej
-wartość celu. W ART3 2/W2 dla kosztu opóźnień wartości pᵢ w B1 wynoszą
+Pierwsza ścieżka START obejmuje B1–B4. Drzewo rozwiązań pokazuje również B5.
+W tym przykładzie nie ma odcięć wymagających bloku O.
+
+**ART3, przykład 2, W1.** Po wybraniu Z5 i Z4 pozostaje S = 90, a dotychczasowy
+koszt wynosi 140 j.p. Wszystkie trzy zlecenia w B3 mają dodatnie opóźnienie.
+
+| Zlecenie w B3 | p | r | q = p + r | Dalszy przebieg |
+|---|---:|---:|---:|---|
+| Z2 | 90 − 60 = 30 | 20 | 50 | Pierwszy wybór do B4, potem Z3 do B5. Koszt 170 j.p. |
+| Z3 | 90 − 70 = 20 | 40 | 60 | Po powrocie do B3 przejście do B6, potem Z2 do B7. Koszt 160 j.p. |
+| Z1 | 90 − 30 = 60 | 10 | 70 | Odcięcie, bo 140 + 60 > 160. |
+
+Pierwszy plan to Z1 → Z3 → Z2 → Z4 → Z5. Minimum **160 j.p.** osiąga
+Z1 → Z2 → Z3 → Z4 → Z5. Drzewo ma 10 bloków B, a dodatkowy widok pokazuje 3 bloki O.
+
+**ART3, przykład 2, W2.** Dla kosztu opóźnień wartości pᵢ w B1 wynoszą
 170, 140, 260, 240 i 320 j.p., a wartości qᵢ wynoszą 180, 160, 300, 270
 i 380. Pierwsza ścieżka wybiera Z2 na koniec i daje 350 j.p. w B5.
-Przeszukanie potwierdza optimum 300 j.p., osiągnięte w B8.
+W B7 Z3 ma zerowe opóźnienie i q = 40, więc ma pierwszeństwo przed spóźnionym
+Z1 z q = 30. Przejście przez Z3 do B8 daje potwierdzone minimum **300 j.p.**
+Drzewo ma 11 bloków B. Dodatkowy widok pokazuje 5 bloków O.
+
+| Blok | Alternatywa | Powód odcięcia |
+|---|---|---|
+| O1 | B1 → Z5 | 320 ≤ 350 przy wejściu, potem 320 > 300 |
+| O2 | B2 → Z3 | 140 + 180 = 320 ≤ 350, potem 320 > 300 |
+| O3 | B2 → Z5 | 140 + 160 = 300, ale najtańsza kontynuacja daje co najmniej 340 |
+| O4 | B7 → Z1 | 300 + 20 = 320 ≤ 350, po znalezieniu B8 już 320 > 300 |
+| O5 | B9 → Z2 | 170 + 120 = 290, ale najtańsza kontynuacja daje co najmniej 370 |
+
+W B6 obie alternatywy Z1 i Z3 dają po 380 j.p. Już przy wejściu
+przekraczają 350 j.p., dlatego widnieją przy nich tylko przekreślenia.
+
+### Jak czytać wyniki porównania
+
+W eksporcie historyczna kolumna `liscie` liczy widoczne bloki B, a
+`pelne_plany` liczy kompletne harmonogramy. Pierwszy plan MOST i jego wartość
+są osobnymi polami. W W1 pierwszy plan jest w B5, a pierwszy plan z minimum w B7.
 
 W porównaniu czasu `czas_do_pierwszego_planu_s` oznacza pierwszą wykonalną
 kolejność. `czas_do_najlepszego_wyniku_s` oznacza chwilę, w której metoda
@@ -166,7 +235,7 @@ znane przejścia w sufiksie, najtańsze wejście z prefiksu do sufiksu
 i wagę najtańszego drzewa rozpinającego pozostałe zlecenia. Każde
 połączenie tego drzewa wycenia się w tańszym z dwóch kierunków.
 
-## Zgodność z artykułem
+## Zgodność drzewa MOpt z artykułem
 
 Komplet pięciu wykorzystanych dokumentów: [materiały źródłowe](../data/esm/article/sources/README.md).
 Notatka ESM zawiera też przykład z 3 zleceniami, który nie ma oddzielnej pozycji
@@ -216,7 +285,8 @@ STO–odpad, a `esm_flow_10_urgent.csv` porównanie MOpt z limitem i bez przerwa
 Regeneracja: `python scripts/generate_esm_examples.py`.
 
 CSV `czas_obrobki_min` uruchamia przepływ z podziałem czasu w programie.
-Wszystkie siedem metod jest dostępne także dla danych przepływowych.
+W zależności od danych i celu dostępnych jest do ośmiu metod. Dla odpadu
+arkuszy dostępnych jest sześć metod, bez MOST i Robust Monte Carlo.
 Ograniczenia dowolnego wyboru dozwolonych maszyn pozostają niedostępne:
 przepływ ma stałą trasę M1…Mm, a nie przydział do maszyn równoległych.
 
@@ -245,10 +315,12 @@ MOpt na rozszerzonych danych stosuje kontekst ostatniego zlecenia w dominacji
 i dodatkową granicę odpadu. Potwierdzenie dla dopuszczonych zleceń nie oznacza
 wykonalności całego zamówienia, jeśli inne zlecenia mają brak komponentów.
 
-Robust MC porównuje różne kolejności w 1000 symulacjach, z ziarnem 42.
+Robust MC domyślnie porównuje różne kolejności w 1000 symulacjach z ziarnem 42.
+W oknie obliczeń można wybrać także 5000 lub 20 000 prób na każdą kolejność.
+Pauza działa między próbami i zachowuje stan obliczeń do zamknięcia okna.
 Pula obejmuje również wcześniejsze wyniki ECO/Component sprzed dodatkowych
 przebiegów poprawiania: nominalne optimum nie musi minimalizować ryzyka.
-Wybraną kolejność ocenia ponownie na osobnej serii 1000 symulacji, z ziarnem 43.
+Wybraną kolejność ocenia ponownie na osobnej serii tej samej długości z ziarnem 43.
 Ta seria nie wybiera nowego zwycięzcy. Kolumna P90 w GUI pochodzi z weryfikacji,
 a szczegóły pokazują obie serie i przybliżony przedział 95% dla średniego STO.
 Przedział nie opisuje pojedynczego wykonania ani niepewności parametrów modelu.
@@ -259,14 +331,24 @@ przeliczamy na minuty; poprawiono również adapter starego CSV inżynierskiego.
 Awaria wstrzymuje i wznawia operację; jej opóźnienie propaguje się na dalsze
 etapy. Ryzyko oceniamy przy ustalonej kolejności, bez dynamicznego przeplanowania.
 
-Kryterium wyboru Robust MC to: brak niezaplanowanych zleceń, następnie
-średnie STO + 0.5 × max(0, P90 STO - średnie STO), następnie odpad i analogiczna
-miara czasu zakończenia. Główna tabela nadal porównuje nominalne STO/odpad/Cmax;
+Dla dwóch kolejek najpierw sprawdza się magazyn i rezerwuje dostępne części.
+W każdej próbie losuje się opóźnienie każdej wykorzystanej przyszłej partii
+według opcjonalnych kolumn `delay_probability` i `delay_min` w `inventory.csv`.
+Ustalony przydział pozostaje wspólny dla wszystkich metod. Zlecenie czeka
+na najpóźniejszą wymaganą partię. Zlecenia bez pełnego pokrycia pozostają poza planem.
+[Przykłady 08, 09 oraz 12–15](../data/esm/two_stage/README.md) obejmują również
+opóźnienie mieszczące się w zapasie czasu i zmianę preferowanej kolejności.
+
+Po uwzględnieniu liczby niezaplanowanych zleceń kryterium wyboru dla STO lub
+kosztu Y ma postać R(Y) = średnia(Y) + 0,5 × max(0, P90(Y) − średnia(Y)).
+Remisy rozstrzygają odpad masowy i analogiczna miara czasu zakończenia.
+Przy celu masowym odpad ma pierwszeństwo przed R(STO). Same przerwy
+nie powodują utraty materiału ani powtórzenia zakończonych czynności.
+Główna tabela nadal porównuje nominalne STO, odpad i czas zakończenia,
 obok pokazuje P90 czasu zakończenia, a opis wyniku także średnie/P90 STO.
 Gantt jest nominalny i nie przedstawia jednej wylosowanej awarii.
 Brak dopuszczonych operacji oznacza brak oceny ryzyka, nie zerowe ryzyko.
 
-Nie zmieniono logiki Main, Auto Kolejki ani wspólnego symulatora niezawodności.
 Raport ośmiu przypadków odtwarza `scripts/report_engineering_methods.py` i zapisuje
 go w `output/engineering-case-studies`. [Opis przykładów](engineering-cases.md).
 
@@ -286,8 +368,9 @@ katalogu danych zainstalowanej aplikacji nadal nie są automatycznie nadpisywane
 1. Wybierz przykład lub wskaż CSV. Po ręcznej edycji ścieżki kliknij **Wczytaj**.
    Podgląd i poprzednie wyniki zostają wyczyszczone, aby nie użyć danych innego
    pliku. Pod tabelą wejściową widać faktycznie wczytany plik i ustawienia.
-2. Wybierz **Podstawowe 4**, **Dodatkowe 3** albo **Wszystkie**; możesz też
-   zaznaczać metody pojedynczo. Zmiana zestawu wymaga nowego porównania.
+2. Wybierz **Podstawowe**, **Rozszerzone** lub **Wszystkie**. Licznik przy
+   nazwie pokazuje liczbę dostępnych metod. Możesz zaznaczać je pojedynczo.
+   Zmiana zestawu wymaga nowego porównania.
 3. Uruchom obliczenia. Animowany pasek oznacza pracę, a licznik pokazuje czas od
    uruchomienia, bez szacowania procentu ukończenia. Przycisk obliczeń pozostaje
    nieaktywny do zakończenia zadania. Zmiana danych podczas pracy unieważnia
@@ -300,9 +383,9 @@ katalogu danych zainstalowanej aplikacji nadal nie są automatycznie nadpisywane
    kolejność, kryteria, parametry i status optimum. Dla planu niepełnego zaznacza,
    że STO dotyczy tylko zaplanowanej części. Przerwany MOpt nie otrzymuje
    potwierdzenia optimum, a Robust nie otrzymuje dowodu optimum ryzyka.
-6. W oknie Ganttów kliknij **Zapisz wszystkie Gantty** i wybierz folder.
-   Powstanie osobny folder `esm_gantty_<czas>` z PNG i SVG każdej zakładki 2 × 2.
-   Eksport obejmuje także zakładki, które nie są aktualnie widoczne.
+6. W oknie Ganttów kliknij **Zapisz układ** i wybierz folder.
+   W podfolderze `esm_gantty_<czas>` znajdziesz aktualny układ w plikach
+   `gantty_01.png` i `gantty_01.svg`.
 
 Kolumna `liscie` liczy wszystkie widoczne bloki B według przyjętej
 nazwy w eksporcie. `etykiety_galezi` liczy wszystkie pola Z między blokami,
@@ -335,3 +418,11 @@ i wszystkie dołączone scenariusze. Osobno sprawdzamy rzeczywiste okno Tk.
 
 Raport z obliczeniami i obrazami generuje `scripts/report_esm_flowshop.py`.
 Zmierzony czas silnika nie jest pomiarem uruchamiania ani renderowania GUI.
+
+## Kierunek obliczeń w drzewach
+
+W modelu jednomaszynowym bez przerw ostatnie zlecenie kończy się w chwili S równej sumie pozostałych czasów obróbki. W zapisie MPER 2014 p(i) = S − d(i), op(i) = max(0, p(i)). Po zapisaniu opóźnienia odejmuje się czas obróbki. EDD, SPT i LPT zwracają kolejność produkcyjną. Do rozliczania od końca pobiera się jej elementy w odwrotnej kolejności. Dla kosztu ART3 stosuje się tolerancję i stawkę. W MOST priorytet q służy wyłącznie do porządkowania wyborów.
+
+Przy dwóch maszynach w drzewie MOpt z MPER 2017 sumuje się dodatnie części p(i) = S1 + t2(i) − d(i). Daje to dolną granicę. Wynik w liściu uwzględnia rzeczywisty koniec na M2. MOST stosuje wzmocnione oszacowanie dostępności kolejnych maszyn. Dla wielu etapów, przezbrojeń i oczekiwania na dostawy program oblicza harmonogram z pełnych czasów operacji. Jednomaszynowy widok „Opóźnienia od końca” rozlicza gotową kolejność z odjęciem przerw.
+
+[Zestawy 10–19](../data/esm/two_stage/README.md) obejmują zapas początkowy, dostawy przed zakończeniem pierwszego zlecenia i po nim, braki oraz pusty magazyn.

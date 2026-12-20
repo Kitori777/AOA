@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -12,6 +13,7 @@ from AOA.core.engineering_scenarios import (
     ScenarioEvent,
     compare_engineering_scenario,
 )
+from AOA.core.esm_project import list_esm_scenarios
 from AOA.core.flowshop import FlowShopJob
 from AOA.gui.engineering_scenarios import (
     EngineeringScenariosWindow,
@@ -20,6 +22,28 @@ from AOA.gui.engineering_scenarios import (
     build_scenario_figure,
     build_scenario_suite_figure,
 )
+from AOA.gui.pages.engineering_mode_page import EngineeringModePage
+
+
+def test_menu_restores_machine_count_when_switching_to_scalar_examples():
+    scenarios = list_esm_scenarios("data/esm")
+    page = SimpleNamespace(
+        scenarios_by_label={s.label: s for s in scenarios},
+        scenario_var=Mock(),
+        path_var=Mock(),
+        machine_var=Mock(),
+        jobs=[],
+        load_selected_data=Mock(),
+    )
+    two = next(s for s in scenarios if s.machine_count == 2)
+    start = next(s for s in scenarios if s.path.name == "esm_jobs.csv")
+    single = next(s for s in scenarios if "dylewski" in s.path.parts and s.machine_count == 1)
+    for example in (two, start, two, single):
+        EngineeringModePage.select_scenario(page, example.label)
+        page.machine_var.set.assert_called_with(str(example.machine_count))
+        page.scenario_var.set.assert_called_with(example.label)
+        page.path_var.set.assert_called_with(str(example.path))
+    assert page.load_selected_data.call_count == 4
 
 
 def comparison(value=10):

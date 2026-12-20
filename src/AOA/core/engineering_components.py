@@ -87,6 +87,14 @@ def load_component_case(
     if bom_path.exists() != inventory_path.exists():
         raise ValueError("Kolejka komponentów wymaga razem bom.csv i inventory.csv.")
     if not bom_path.exists():
+        if {"produkt_id", "ilosc_szt"} <= set(orders) and not any(
+            name in orders and orders[name].str.strip().ne("").all()
+            for name in ("components_ready_min", "stock_status")
+        ):
+            raise ValueError(
+                "Nie można sprawdzić dostępności produktów. Umieść bom.csv i inventory.csv "
+                "obok zamówień albo jawnie podaj dostępność w CSV."
+            )
         return None
     before = component_sources_json(source)
     if json.loads(before)[source.name] != sha256(source_bytes).hexdigest():
@@ -125,6 +133,20 @@ def load_component_case(
             raise ValueError("Czas dostawy przekracza zakres obliczeń.")
     else:
         raise ValueError("Magazyn wymaga available_at_min albo available_at_h.")
+    risk_fields = {"delay_probability", "delay_min"}
+    if risk_fields.intersection(inventory):
+        if not risk_fields.issubset(inventory):
+            raise ValueError("Podaj razem delay_probability i delay_min dla dostaw.")
+        for column in sorted(risk_fields):
+            inventory[column] = inventory[column].replace("", "0")
+            _numbers(inventory, column, positive=False, label="Magazyn")
+        if (inventory["delay_probability"] > 1).any():
+            raise ValueError("Prawdopodobieństwo opóźnienia dostawy musi należeć do [0, 1].")
+        for row in inventory.itertuples(index=False):
+            if row.delay_probability and (not row.delay_min or not row.available_at_h):
+                raise ValueError("Ryzyko dotyczy przyszłej dostawy z dodatnim czasem opóźnienia.")
+            if not isfinite(row.available_at_h + row.delay_min):
+                raise ValueError("Czas opóźnionej dostawy przekracza zakres obliczeń.")
     if component_sources_json(source) != before:
         raise ValueError(
             "Zamówienia, BOM lub magazyn zmieniły się podczas odczytu. Wczytaj ponownie."
@@ -143,7 +165,14 @@ def prepare_component_queue(case: EngineeringComponentCase) -> EngineeringCompon
             if not isfinite(float(row.quantity_per_unit) * quantity):
                 raise ValueError("Zapotrzebowanie komponentów przekracza zakres obliczeń.")
     annotated = annotate_component_readiness(orders, case.bom, case.inventory, round_values=False)
+    positions = {job_id: i for i, job_id in enumerate(annotated["zlecenie"], 1)}
     by_id = {str(row["zlecenie"]): row for _, row in annotated.iterrows()}
+    # A shipment can supply several jobs. Keep its identity after allocation.
+    risks = {
+        row.lot_id: (float(row.delay_probability), float(row.delay_min))
+        for row in case.inventory.itertuples(index=False)
+        if getattr(row, "delay_probability", 0) and row.available_at_h > 0
+    }
     prepared: list[Job] = []
     for job in case.jobs:
         row = by_id[job.job_id]
@@ -152,7 +181,11 @@ def prepare_component_queue(case: EngineeringComponentCase) -> EngineeringCompon
         reservations = json.loads(row["stock_reservation"])
         for reservation in reservations:
             reservation["available_at_min"] = reservation.pop("available_at_h")
+            if reservation["lot_id"] in risks:
+                probability, delay = risks[reservation["lot_id"]]
+                reservation.update(delay_probability=probability, delay_min=delay)
         record = {
+            "queue_position": positions[job.job_id],
             "job_id": job.job_id,
             "product_id": str(row["produkt_id"]),
             "quantity": float(row["ilosc_szt"]),

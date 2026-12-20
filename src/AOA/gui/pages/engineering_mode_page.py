@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -11,7 +10,6 @@ from tkinter import TclError, filedialog, messagebox, ttk
 
 import customtkinter as ctk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from matplotlib.figure import Figure
 
 from AOA.config import BASE_DIR, DATA_DIR
 from AOA.core.engineering_components import (
@@ -31,9 +29,6 @@ from AOA.core.esm_project import (
     ESM_DEFAULT_SCENARIO,
     ESM_NOMINAL_METHODS,
     ESM_TIME_MODES,
-    ESM_TREE_VIEW_LIMIT,
-    build_mopt_solution_tree,
-    build_most_solution_tree,
     esm_csv_has_costs,
     esm_method_warnings,
     esm_tree_counts,
@@ -43,26 +38,30 @@ from AOA.core.esm_project import (
     prepare_esm_flow_jobs,
 )
 from AOA.core.flowshop import FLOW_METHODS
+from AOA.core.monte_carlo import MonteCarloConfig, SimulationControl
 from AOA.core.most import MOST_REQUIREMENTS, most_available
 from AOA.core.optimization.models import Job
 from AOA.core.sheet_waste import waste_description
-from AOA.gui.article_tree import build_article_tree_figure, tree_branch_views
-from AOA.gui.engineering_charts import build_mopt_tree_figure
+from AOA.gui.article_tree import tree_branch_views, tree_legend
 from AOA.gui.engineering_cost_editor import EngineeringCostEditor
 from AOA.gui.engineering_csv_editor import EngineeringCsvEditor
 from AOA.gui.engineering_experimental import ExperimentalEngineering, import_error, ranking_note
 from AOA.gui.engineering_exports import (
     METHOD_LABELS,
+    PROOF_LABELS,
     EngineeringContext,
     comparison_rows,
     component_rows,
     format_result_description,
+    most_plan_description,
     operation_rows,
     write_csv,
 )
 from AOA.gui.engineering_settings import EngineeringSettingsPanel
+from AOA.gui.engineering_trees import CUT_TREE, SOLUTION_TREE, TreeView, most_tree_modes, tree_views
 from AOA.gui.gantt_window import GanttComparisonWindow
 from AOA.gui.theme import COLORS
+from AOA.gui.tree_browser import TreeBrowser
 
 METHOD_HELP = {
     "MT": "Najpierw zlecenia z najbliższym terminem realizacji.",
@@ -72,7 +71,7 @@ METHOD_HELP = {
     "MOST": "Rozgałęzia od końca według opóźnienia i zapasu czasu. " + MOST_REQUIREMENTS,
     "ECO_WASTE": "W celu Odpad poprawia wykorzystanie arkuszy przy limicie STOmin + ε.",
     "COMPONENT_READY_EDD": "Uwzględnia gotowość komponentów i terminy. Bez kompletu komponentów zlecenie nie ruszy.",
-    "ROBUST_MC": "Ocenia kolejności w 1000 symulacji awarii. Kolejne 1000 niezależnie sprawdza wynik.",
+    "ROBUST_MC": "Symuluje awarie i opóźnienia dostaw z magazynu. Osobna seria sprawdza wybraną kolejność.",
 }
 
 
@@ -82,7 +81,7 @@ class EngineeringModePage(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, fg_color=COLORS["app_bg"])
         self.scenarios = list_esm_scenarios(DATA_DIR / "esm")
-        self.scenario_paths = {scenario.label: scenario.path for scenario in self.scenarios}
+        self.scenarios_by_label = {scenario.label: scenario for scenario in self.scenarios}
         default_path = DATA_DIR / "esm" / ESM_DEFAULT_SCENARIO
         default_label = next(
             (scenario.label for scenario in self.scenarios if scenario.path == default_path),
@@ -107,6 +106,9 @@ class EngineeringModePage(ctk.CTkFrame):
         }
         self.jobs: list[Job] = []
         self.results: list[dict] = []
+        self.current_trees: list[TreeView] = []
+        self.tree_history: list[list[TreeView]] = []
+        self.tree_browser: TreeBrowser | None = None
         self.gantt_window: GanttComparisonWindow | None = None
         self.result_by_iid: dict[str, dict] = {}
         self.analysis_warnings: list[str] = []
@@ -122,6 +124,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self._run_context: EngineeringContext | None = None
         self._analysis_started = 0.0
         self._poll_timer: str | None = None
+        self._mc_control = None
         self._running_method = None
         self._method_progress = SimpleQueue()
 
@@ -178,7 +181,7 @@ class EngineeringModePage(ctk.CTkFrame):
             header,
             text=(
                 "Jeden plik esm_jobs.csv; wybierz 1-8 maszyn, do 10 zlecen. "
-                "Wynik: porownanie metod, drzewo MOpt i Gantty metod w ukladzie 2 x 2."
+                "Porównuj wyniki, drzewa i harmonogramy Gantta."
             ),
             text_color=COLORS["text_muted"],
         ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
@@ -204,7 +207,7 @@ class EngineeringModePage(ctk.CTkFrame):
         ).grid(row=0, column=2, sticky="e", padx=14, pady=(12, 6))
         self.scenario_label = ctk.CTkLabel(card, text="Przyklad:", text_color=COLORS["text_muted"])
         self.scenario_label.grid(row=1, column=0, sticky="w", padx=(14, 6), pady=6)
-        scenario_values = list(self.scenario_paths) or [self.scenario_var.get()]
+        scenario_values = list(self.scenarios_by_label) or [self.scenario_var.get()]
         self.scenario_menu = ctk.CTkOptionMenu(
             card,
             variable=self.scenario_var,
@@ -336,10 +339,16 @@ class EngineeringModePage(ctk.CTkFrame):
             )
             note.pack(anchor="w", padx=40, pady=(0, 10))
             self._method_notes.append(note)
+            if method == "ROBUST_MC":
+                self.mc_iterations = ctk.CTkOptionMenu(
+                    shell, values=["1000 prób na serię", "5000 prób na serię", "20000 prób na serię"],
+                    command=lambda _: self._clear_results(), width=190,
+                )
+                self.mc_iterations.pack(anchor="w", padx=40, pady=(0, 10))
         action_row = 2 + (len(ESM_NOMINAL_METHODS) + 1) // 2
         self.run_button = ctk.CTkButton(
             card,
-            text="Oblicz i porownaj",
+            text="Oblicz i porównaj",
             command=self.run_analysis,
             height=42,
             font=("Segoe UI", 13, "bold"),
@@ -407,19 +416,19 @@ class EngineeringModePage(ctk.CTkFrame):
 
         ctk.CTkLabel(
             tree_card,
-            text="Drzewa rozwiązań MOpt i MOST",
+            text="Drzewa rozwiązań i ścieżki planów",
             font=("Segoe UI", 14, "bold"),
         ).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 2))
         ctk.CTkLabel(
             tree_card,
-            text="Przeplyw: rzeczywiste decyzje, dolne granice i status najlepszej sciezki.",
+            text="MOpt i MOST pokazują rozgałęzienia. Pozostałe metody pokazują kolejne zlecenia.",
             text_color=COLORS["text_muted"],
             justify="left",
             wraplength=520,
         ).grid(row=1, column=0, sticky="w", padx=14, pady=(0, 10))
         ctk.CTkButton(
             tree_card,
-            text="UTWORZ DRZEWO MOPT",
+            text="UTWÓRZ DRZEWO MOPT",
             command=self.show_mopt_tree,
             height=44,
             font=("Segoe UI", 13, "bold"),
@@ -450,6 +459,16 @@ class EngineeringModePage(ctk.CTkFrame):
             justify="left",
             wraplength=520,
         ).grid(row=1, column=0, sticky="w", padx=14, pady=(0, 10))
+        ctk.CTkButton(
+            tree_card,
+            text="WSZYSTKIE DRZEWA I PORÓWNANIE",
+            command=self.show_tree_browser,
+            height=44,
+            font=("Segoe UI", 13, "bold"),
+            fg_color="#155e75",
+            hover_color="#164e63",
+        ).grid(row=4, column=0, sticky="ew", padx=14, pady=(0, 14))
+
         self.gantt_button = ctk.CTkButton(
             gantt_card,
             text="UTWORZ WYKRESY GANTTA (2 x 2)",
@@ -545,7 +564,7 @@ class EngineeringModePage(ctk.CTkFrame):
         headings = (
             ("rank", "Miejsce", 75),
             ("method", "Metoda", 120),
-            ("tree_blocks", "Liście (B)", 78),
+            ("tree_blocks", "Bloki B", 78),
             ("tree_labels", "Etykiety (Z)", 92),
             ("order", "Kolejnosc", 270),
             ("sto", "Suma opoznien", 145),
@@ -701,10 +720,14 @@ class EngineeringModePage(ctk.CTkFrame):
             self._open_csv(selected)
 
     def select_scenario(self, label: str) -> None:
-        path = self.scenario_paths.get(label)
-        if path is None:
+        scenario = self.scenarios_by_label.get(label)
+        if scenario is None:
             return
+        path = scenario.path
+        self.scenario_var.set(label)
         self.path_var.set(str(path))
+        # A scalar CSV must not inherit the stage count of the previous example.
+        self.machine_var.set(str(scenario.machine_count))
         self.load_selected_data()
         if self.jobs and path.resolve().is_relative_to((DATA_DIR / "esm/article").resolve()):
             self.method_vars["MOPT"].set(True)
@@ -788,7 +811,9 @@ class EngineeringModePage(ctk.CTkFrame):
             self._loaded_sha256 = sha256(source_bytes).hexdigest()
             self._loaded_sources_json = source_files
             self._source_dirty = False
-            sheet_data = all(getattr(job, "sheet_area_pct", None) is not None for job in jobs)
+            sheet_data = all(getattr(job, "sheet_area_pct", None) is not None for job in jobs) and len(
+                {job.material for job in jobs if job.stock_status != "UNSCHEDULABLE"}
+            ) <= 1
             self.objective_var.set(
                 OBJECTIVES[
                     "waste" if sheet_data else "cost" if esm_csv_has_costs(source_bytes) else "sto"
@@ -847,6 +872,7 @@ class EngineeringModePage(ctk.CTkFrame):
                     for job in self.jobs
                 ],
             )
+            self.mc_iterations.configure(state="disabled" if sheet_data or self._future is not None else "normal")
             self._replace_rows(self.result_tree, [])
             self.result_tree.heading(
                 "waste", text="Odpad [% / ark.]" if sheet_data else "Odpad [kg]"
@@ -854,7 +880,7 @@ class EngineeringModePage(ctk.CTkFrame):
             queue = component_queue_state(self.jobs)
             self.component_status_var.set(
                 (
-                    "Pierwsza kolejka — sprawdzono BOM i magazyn. "
+                    "Pierwsza kolejka — sprawdzono BOM i magazyn. Rezerwacje według terminu i identyfikatora. "
                     if queue.verified
                     else "Pierwsza kolejka — dostępność zadeklarowana w CSV, bez weryfikacji BOM. "
                 )
@@ -870,13 +896,21 @@ class EngineeringModePage(ctk.CTkFrame):
                         component_status_label(r["status"]),
                         f"{r['ready_min']:g}" if r["ready_min"] is not None else "—",
                         r["missing_components"] or "—",
-                        "; ".join(f"{a['lot_id']}: {a['quantity']:g}" for a in r["reservations"])
+                        "; ".join(
+                            f"{a['sku']} ({a['lot_id']}): {a['quantity']:g} "
+                            + ("z magazynu" if not a["available_at_min"] else f"od {a['available_at_min']:g} min")
+                            + (f" (Robust: {a['delay_probability']:.1%} na +{a['delay_min']:g} min)"
+                               if a.get("delay_probability") else "")
+                            for a in r["reservations"]
+                        )
                         or "—",
                     )
-                    for r in queue.rows
+                    for r in sorted(queue.rows, key=lambda row: row.get("queue_position", 0))
                 ],
             )
-            self.status_var.set(f"Wczytano {len(self.jobs)} zlecen. Mozesz uruchomic obliczenia.")
+            has_risk = any(a.get("delay_probability") for r in queue.rows for a in r["reservations"])
+            hint = " Aby zbadać ryzyko dostaw, wybierz STO lub koszt i zaznacz Robust Monte Carlo." if has_risk else ""
+            self.status_var.set(f"Wczytano {len(self.jobs)} zleceń." + hint)
         except Exception as exc:
             self._generation += 1
             self.jobs = []
@@ -896,6 +930,7 @@ class EngineeringModePage(ctk.CTkFrame):
 
     def _clear_results(self) -> None:
         self.results = []
+        self.current_trees = []
         self._result_context = None
         self.result_by_iid = {}
         self.analysis_warnings = []
@@ -908,7 +943,9 @@ class EngineeringModePage(ctk.CTkFrame):
             button.configure(state="disabled")
 
     def _set_busy(self, busy: bool) -> None:
-        self.run_button.configure(state="disabled" if busy else "normal")
+        self.mc_iterations.configure(state="disabled" if busy or self.objective_code() == "waste" else "normal")
+        self.run_button.configure(state="disabled" if busy else "normal",
+                                  text="Oblicz i porównaj", command=self.run_analysis)
         if busy:
             self._analysis_started = perf_counter()
             self.progress.grid()
@@ -986,6 +1023,7 @@ class EngineeringModePage(ctk.CTkFrame):
         if self._future is not None:
             self.status_var.set("Obliczenia trwaja. Poczekaj na zakonczenie biezacego porownania.")
             return
+        started = False
         try:
             if not self._source_ready():
                 return
@@ -1019,6 +1057,12 @@ class EngineeringModePage(ctk.CTkFrame):
                     cost_parameters(self.jobs), ensure_ascii=False, sort_keys=True
                 ),
             )
+            self._mc_control = SimulationControl() if "ROBUST_MC" in selected else None
+            self.status_var.set(
+                "Obliczanie w tle. MOpt i MOST: do 10 s / 100 000 stanów na metodę."
+            )
+            self._set_busy(True)
+            started = True
             self._future = self._executor.submit(
                 evaluate_esm_methods,
                 list(self.jobs),
@@ -1027,16 +1071,25 @@ class EngineeringModePage(ctk.CTkFrame):
                 time_mode=self.time_mode_code(),
                 objective=self.objective_code(),
                 epsilon_min=self.epsilon_value(),
-                **({"on_method": self._method_progress.put} if self.experimental.enabled.get() else {}),
+                on_method=self._method_progress.put,
+                mc_control=self._mc_control,
+                mc_config=MonteCarloConfig(iterations=int(self.mc_iterations.get().split()[0])),
             )
-            self.status_var.set(
-                "Obliczanie w tle. MOpt i MOST: do 10 s / 100 000 stanów na metodę."
-            )
-            self._set_busy(True)
             self._poll_timer = self.after(60, lambda: self._poll_analysis(generation, then))
         except Exception as exc:
+            if started and self._future is None:
+                self._mc_control = None
+                self._set_busy(False)
             messagebox.showerror("Obliczenia ESM", str(exc))
             self.status_var.set("Obliczenia nie zostaly wykonane.")
+
+    def _toggle_mc(self) -> None:
+        control = self._mc_control
+        if control is not None:
+            if control.paused:
+                control.resume()
+            else:
+                control.pause()
 
     def _poll_analysis(self, generation: int, then) -> None:
         self._poll_timer = None
@@ -1055,9 +1108,21 @@ class EngineeringModePage(ctk.CTkFrame):
                 f"Obliczenia trwają: {perf_counter() - self._analysis_started:.1f} s — "
                 "okno pozostaje aktywne."
             )
+            control = self._mc_control
+            if control is not None:
+                done, total = control.progress
+                if self._running_method == "ROBUST_MC" and done < total:
+                    label = "Wznów Monte Carlo" if control.paused else "Wstrzymaj Monte Carlo"
+                    if self.run_button.cget("text") != label:
+                        self.run_button.configure(state="normal", command=self._toggle_mc, text=label)
+                    state = "Pauza" if control.paused else "Monte Carlo"
+                    self.activity_var.set(f"{state} · {done} z {total} prób łącznie z weryfikacją")
+                elif self.run_button.cget("state") != "disabled":
+                    self.run_button.configure(state="disabled", text="Oblicz i porównaj")
             self._poll_timer = self.after(60, lambda: self._poll_analysis(generation, then))
             return
         self._future = None
+        self._mc_control = None
         self._running_method = None
         self._method_progress = SimpleQueue()
         self._set_busy(False)
@@ -1087,9 +1152,10 @@ class EngineeringModePage(ctk.CTkFrame):
             if first_iid:
                 self.result_tree.selection_set(first_iid)
             self._set_summary_for_result(best, self.analysis_warnings)
-            self.status_var.set(f"Porownano {len(self.results)} metody. Wynik jest gotowy.")
+            self.status_var.set(f"Porównano metody ({len(self.results)}). Wyniki są gotowe.")
             for button in self.export_buttons:
                 button.configure(state="normal")
+            self._record_trees()
             if then:
                 then()
         except Exception as exc:
@@ -1101,6 +1167,8 @@ class EngineeringModePage(ctk.CTkFrame):
         previous = self._selected_result() if self.results else None
         self._replace_rows(self.result_tree, [])
         self.result_by_iid.clear()
+        sheets = any("sheet_waste_pct" in r for r in self.results)
+        self.result_tree.heading("waste", text="Odpad [% / ark.]" if sheets else "Odpad [kg]")
         for index, result in enumerate(self.results, start=1):
             risk = result.get("risk_validation_summary", result.get("risk_summary", {}))
             counts = esm_tree_counts(result)
@@ -1112,11 +1180,12 @@ class EngineeringModePage(ctk.CTkFrame):
                     METHOD_LABELS[result["method"]],
                     counts.get("liscie", "—"),
                     counts.get("etykiety_galezi", "—"),
-                    " -> ".join(result["order"]),
+                    " → ".join(result["scheduled_order"]) or "Brak produkcji",
                     f"{result['sto']:g}",
                     f"{result['total_tardiness_cost']:.2f}",
                     f"{result['completion_total']:g}",
                     (
+                        "—" if not result["scheduled_order"] else
                         f"{result['sheet_waste_pct']:g}% / {result['sheets_used']} ark."
                         if "sheet_waste_pct" in result
                         else f"{result.get('total_waste_kg', 0):.2f}"
@@ -1131,11 +1200,13 @@ class EngineeringModePage(ctk.CTkFrame):
                         "GAP_TO_OPTIMUM": "gorszy wynik",
                         "BEST_KNOWN": "niepotwierdzone",
                         "CANDIDATE": "kandydat",
-                        "PARTIAL_PLAN": "plan niepelny",
+                        "PARTIAL_PLAN": "niepełny, poza limitem STO"
+                        if result.get("admitted_optimality_status") == "OUTSIDE_STO_LIMIT"
+                        else "plan niepełny",
                         "OUTSIDE_STO_LIMIT": "poza limitem STO",
                         "RISK_ASSESSED": "ocena ryzyka",
                     }.get(result.get("optimality_status", ""), "-"),
-                    f"{objective_value(result):g}",
+                    f"{objective_value(result):g}" if result["scheduled_order"] else "—",
                     ranking_note(result, self.results[0]) if self.experimental.enabled.get() else "",
                 ),
             )
@@ -1145,80 +1216,106 @@ class EngineeringModePage(ctk.CTkFrame):
                 self.result_tree.selection_set(iid)
                 break
 
+    def _example_label(self) -> str:
+        source = Path(self._loaded_path or self.path_var.get())
+        return next(
+            (item.label for item in self.scenarios if item.path.resolve() == source),
+            source.name,
+        )
+
+    def _record_trees(self) -> None:
+        example = self._example_label()
+        self.current_trees = [view for result in self.results for view in tree_views(result, example)]
+        if self.current_trees:
+            self.tree_history.append(self.current_trees)
+            if self.tree_browser is not None and self.tree_browser.winfo_exists():
+                self.tree_browser.reload(self.tree_history)
+
+    def show_tree_browser(self) -> None:
+        if (
+            not self.results
+            and self._future is None
+            and self._source_ready()
+            and any(v.get() for v in self.method_vars.values())
+        ):
+            self.run_analysis(then=self.show_tree_browser)
+            return
+        if not self.tree_history:
+            self.status_var.set("Brak planów. Wybierz metody i sprawdź dostępność zleceń.")
+            return
+        if self.tree_browser is None or not self.tree_browser.winfo_exists():
+            self.tree_browser = TreeBrowser(self, self.tree_history, self._open_tree_views)
+        else:
+            self.tree_browser.deiconify()
+            self.tree_browser.lift()
+
     def show_mopt_tree(self) -> None:
-        try:
-            if not self._source_ready():
-                return
-            mopt = next((r for r in self.results if r["method"] == "MOPT"), None)
-            if mopt is None:
-                self.run_analysis(then=self.show_mopt_tree, required_method="MOPT")
-                return
-            if "flowshop_solution" not in mopt:
-                raise ValueError(
-                    "Brak dopuszczonych zleceń — uzupełnij komponenty przed budową drzewa."
-                )
-            solution = mopt["flowshop_solution"]
-            nodes = build_mopt_solution_tree(
-                list(solution.source_jobs),
-                n_machines=int(self.machine_var.get()),
-                solution=solution,
-                max_nodes=ESM_TREE_VIEW_LIMIT,
-                show_mt=True,
-            )
-            self._show_figure(
-                "Drzewo MOpt",
-                build_mopt_tree_figure(nodes),
-                f"{mopt['search_status']}; kryterium: {OBJECTIVES[mopt.get('objective', 'sto')]}; "
-                f"{waste_description(mopt)}; STO={mopt['sto']:g} min; koszt={mopt['total_tardiness_cost']:g} j.p. "
-                + (
-                    "Kolejność od końca. Żółte gałęzie wskazują fragmenty MT obecne w drzewie publikacji."
-                    if nodes[0].article_lines
-                    else "Kolejność od początku. Żółty pokazuje plan porównawczy MT."
-                )
-                + " Zielony wskazuje MOpt, także na wspólnych odcinkach z MT. "
-                "Czerwony wskazuje pozostałe gałęzie, a przekreślenie oznacza odcięcie.",
-                branch_views=tree_branch_views(nodes, build_mopt_tree_figure),
-                **({"inspection": (mopt, nodes)} if self.experimental.enabled.get() else {}),
-            )
-        except Exception as exc:
-            messagebox.showerror("Drzewo MOpt", str(exc))
+        self._show_method_tree("MOPT")
 
     def show_most_tree(self) -> None:
+        self._show_method_tree("MOST")
+
+    def _show_method_tree(self, method: str) -> None:
         try:
             if not self._source_ready():
                 return
-            result = next((r for r in self.results if r["method"] == "MOST"), None)
+            result = next((r for r in self.results if r["method"] == method), None)
             if result is None:
-                self.run_analysis(then=self.show_most_tree, required_method="MOST")
+                self.run_analysis(then=lambda: self._show_method_tree(method), required_method=method)
                 return
-            if "flowshop_solution" not in result:
-                raise ValueError("Brak dopuszczonych zleceń do drzewa MOST.")
-            solution = result["flowshop_solution"]
-            detail_nodes = build_most_solution_tree(solution, show_cut_blocks=True)
-            compact = len(detail_nodes) > 24
-            nodes = build_most_solution_tree(solution) if compact else detail_nodes
-            views = tree_branch_views(
-                detail_nodes, lambda branch: build_article_tree_figure(branch, method="MOST")
+            if not result.get("flowshop_solution") or not result["scheduled_order"]:
+                raise ValueError("Brak dopuszczonych zleceń do drzewa.")
+            view = next(
+                v for v in self.current_trees if v.method == method and v.variant == SOLUTION_TREE
             )
-            self._show_figure(
-                "Drzewo MOST",
-                build_article_tree_figure(nodes, method="MOST"),
-                (
-                    f"{result['search_status']}. Bloki przeszukania: {result['search_states']}. "
-                )
-                + (
-                    "Kryterium: koszt opóźnień. Kolejność od końca. "
-                    "p = stawka × opóźnienie ponad tolerancję, q = p + zapas r. "
-                    if result["objective"] == "cost"
-                    else "Kolejność od końca. p to opóźnienie, r to zapas, q = p + r. "
-                )
-                + "Zielony: MOST. Żółty: fragment MT. Czerwone bloki O podają powód odcięcia."
-                + (" Wybierz gałąź, aby odczytać bloki odcięć." if compact else ""),
-                branch_views=views,
-                **({"inspection": (result, detail_nodes)} if self.experimental.enabled.get() else {}),
-            )
+            self._open_tree_views([view])
         except Exception as exc:
-            messagebox.showerror("Drzewo MOST", str(exc))
+            messagebox.showerror(f"Drzewo {METHOD_LABELS[method]}", str(exc), parent=self)
+
+    def _open_tree_views(self, views: list[TreeView]) -> None:
+        single = len(views) == 1
+        window = ctk.CTkToplevel(self)
+        try:
+            comparison = "Porównanie · " + " / ".join(
+                dict.fromkeys(METHOD_LABELS[v.method] for v in views)
+            ) + " — " + " / ".join(dict.fromkeys(v.example for v in views))
+            window.title(views[0].title if single else comparison)
+            window.geometry("1180x760" if single else "1380x860")
+            window.minsize(900, 600)
+            if not single:
+                window.grid_columnconfigure((0, 1), weight=1, uniform="panel")
+                window.grid_rowconfigure(0 if len(views) <= 2 else (0, 1), weight=1, uniform="row")
+            for index, view in enumerate(views):
+                panel = window
+                if not single:
+                    panel = ctk.CTkFrame(window, corner_radius=8)
+                    panel.grid(row=index // 2, column=index % 2, sticky="nsew", padx=4, pady=4)
+                    panel.pack_propagate(False)
+                    ctk.CTkLabel(
+                        panel,
+                        text=f"{view.title}\nMaszyny: {view.machines} · {view.metric} · {view.order}",
+                        font=("Segoe UI", 13, "bold"),
+                        wraplength=590,
+                    ).pack(fill="x", padx=8, pady=4)
+                inspection = None
+                if (
+                    single
+                    and self.experimental.enabled.get()
+                    and view.variant in (SOLUTION_TREE, CUT_TREE)
+                    and any(view is v for v in self.current_trees)
+                ):
+                    result = next((r for r in self.results if r["method"] == view.method), None)
+                    inspection = result
+                self._tree_panel(
+                    panel,
+                    view,
+                    compact=not single,
+                    inspection=inspection,
+                )
+            window.lift()
+        except Exception as exc:
+            window.destroy()
+            messagebox.showerror("Drzewa rozwiązań", str(exc), parent=self)
 
     def show_gantt(self, *, focus_method=None) -> None:
         try:
@@ -1259,22 +1356,59 @@ class EngineeringModePage(ctk.CTkFrame):
         except Exception as exc:
             messagebox.showerror("Wykres Gantta", str(exc))
 
-    def _show_figure(
+    def _tree_panel(
         self,
-        title: str,
-        figure: Figure,
-        note: str,
+        window,
+        view: TreeView,
         *,
-        branch_views: dict[str, Callable[[], Figure]] | None = None,
+        compact: bool,
         inspection=None,
     ) -> None:
-        window = ctk.CTkToplevel(self)
-        window.title(title)
-        window.geometry("1180x760")
-        window.minsize(900, 600)
+        figure = view.render()
+        branch_views = tree_branch_views(view.nodes, view.render)
+        modes = {} if compact else most_tree_modes(view, self.tree_history)
+        update_inspector = None
+        active_view = view
         toolbar_frame = ttk.Frame(window)
         toolbar_frame.pack(fill="x")
         viewport = ttk.Frame(window)
+        footer = ctk.CTkFrame(window, fg_color=COLORS["surface"], corner_radius=8)
+        footer.pack(side="bottom", fill="x", padx=8, pady=(2, 6))
+        if not compact:
+            summary = ctk.CTkLabel(
+                footer, font=("Segoe UI", 13, "bold"), anchor="w", justify="left",
+                text_color=COLORS["text"], height=21, wraplength=825,
+            )
+            summary.pack(fill="x", padx=14, pady=(6, 0))
+            rule = ctk.CTkLabel(
+                footer, font=("Segoe UI", 12), anchor="w", justify="left",
+                text_color="#c0cfdd", height=20, wraplength=825,
+            )
+            rule.pack(fill="x", padx=14)
+        legend = ctk.CTkFrame(footer, fg_color="transparent", height=1)
+        legend.pack(fill="x", padx=10, pady=(2, 4))
+
+        def refresh_footer() -> None:
+            if not compact:
+                headline, _, detail = active_view.note.partition("\n")
+                summary.configure(text=headline)
+                rule.configure(text=detail)
+            for widget in legend.winfo_children():
+                widget.destroy()
+            for label, color in tree_legend(figure):
+                if compact:
+                    label = label.replace("Opcja odrzucona po sprawdzeniu", "Blok O")
+                ctk.CTkLabel(
+                    legend, text=label, text_color=color,
+                    font=("Segoe UI", 11 if compact else 12, "bold"), height=18,
+                ).pack(side="left", padx=4 if compact else 8)
+            if not compact:
+                ctk.CTkLabel(
+                    legend, text="Przeciągnij, aby przesunąć drzewo",
+                    font=("Segoe UI", 11), text_color=COLORS["text_muted"], height=18,
+                ).pack(side="right", padx=4)
+
+        refresh_footer()
         viewport.pack(fill="both", expand=True, padx=8, pady=4)
         viewport.rowconfigure(0, weight=1)
         viewport.columnconfigure(0, weight=1)
@@ -1332,7 +1466,8 @@ class EngineeringModePage(ctk.CTkFrame):
             )
 
         toolbar = NavigationToolbar2Tk(canvas, toolbar_frame, pack_toolbar=False)
-        toolbar.pack(side="left", fill="x", expand=True)
+        if not compact:
+            toolbar.pack(side="left", fill="x", expand=True)
         toolbar.update()
         ttk.Button(
             toolbar_frame, text="+", width=4, command=lambda: resize_chart(scale * 1.25)
@@ -1346,16 +1481,17 @@ class EngineeringModePage(ctk.CTkFrame):
         ttk.Button(toolbar_frame, text="Dopasuj drzewo", command=fit_chart).pack(
             side="right", padx=4
         )
-        if branch_views:
+        if branch_views or len(modes) > 1:
+            controls = ctk.CTkFrame(window, fg_color="transparent")
+            controls.pack(before=viewport, fill="x", padx=8, pady=(4, 0))
             all_branches = "Całe drzewo"
             branch = ttk.Combobox(
-                window,
+                controls,
                 values=(all_branches, *branch_views),
                 state="readonly",
                 width=34,
             )
             branch.set(all_branches)
-            branch.pack(before=viewport, anchor="w", padx=8, pady=(4, 0))
             full_size = (base_width, base_height, base_dpi)
 
             def change_branch(_event) -> None:
@@ -1369,9 +1505,35 @@ class EngineeringModePage(ctk.CTkFrame):
                     base_dpi = figure.dpi
                 canvas.figure = figure
                 figure.set_canvas(canvas)
+                refresh_footer()
                 toolbar.update()
                 fit_chart()
 
+            def change_mode(name: str) -> None:
+                nonlocal full_figure, full_size, branch_views, active_view
+                selected = modes[name]
+                active_view = selected
+                full_figure = selected.render()
+                full_size = (*full_figure.bbox.size, full_figure.dpi)
+                branch_views = tree_branch_views(selected.nodes, selected.render)
+                previous = branch.get()
+                branch.configure(values=(all_branches, *branch_views))
+                branch.set(previous if previous in branch_views else all_branches)
+                if branch_views:
+                    branch.pack(side="left", padx=8)
+                else:
+                    branch.pack_forget()
+                window.title(selected.title)
+                if update_inspector:
+                    update_inspector(selected.nodes)
+                change_branch(None)
+
+            if len(modes) > 1:
+                switch = ctk.CTkSegmentedButton(controls, values=list(modes), command=change_mode)
+                switch.set(view.variant)
+                switch.pack(side="left")
+            if branch_views:
+                branch.pack(side="left", padx=8)
             branch.bind("<<ComboboxSelected>>", change_branch)
 
         def fit_initial_view(event) -> None:
@@ -1381,9 +1543,8 @@ class EngineeringModePage(ctk.CTkFrame):
 
         initial_fit = scroller.bind("<Configure>", fit_initial_view, add="+")
         if inspection is not None:
-            result, nodes = inspection
-            self.experimental.add_tree_inspector(
-                window, plot, scroller, canvas, lambda: figure, resize_chart, result, nodes
+            update_inspector = self.experimental.add_tree_inspector(
+                window, plot, scroller, canvas, lambda: figure, resize_chart, inspection, view.nodes
             )
         dragging = False
 
@@ -1408,13 +1569,6 @@ class EngineeringModePage(ctk.CTkFrame):
             widget.bind("<Double-Button-1>", start_drag, add="+")
             widget.bind("<Motion>", move_drag, add="+")
             widget.bind("<ButtonRelease-1>", stop_drag, add="+")
-        ctk.CTkLabel(
-            window,
-            text="Przesuwanie widoku: przytrzymaj lewy przycisk myszy i przeciągnij. " + note,
-            text_color=COLORS["text_muted"],
-            wraplength=1100,
-        ).pack(pady=(4, 12))
-        window.lift()
 
     def _set_summary(self, text: str) -> None:
         self.summary.configure(state="normal")
@@ -1440,12 +1594,16 @@ class EngineeringModePage(ctk.CTkFrame):
         lines = [
             f"Metoda: {METHOD_LABELS[result['method']]}",
             f"Kryterium: {OBJECTIVES[result.get('objective', 'sto')]}; koszt: {result.get('total_tardiness_cost', 0):g} j.p.",
-            f"Kolejnosc: {' -> '.join(result['order'])}",
+            f"Kolejność wykonania: {' → '.join(result['scheduled_order'])}",
             (
                 f"STO: {result['sto']:g} min; koniec: {result['completion_total']:g} min; "
                 f"{waste_description(result)}."
             ),
         ]
+        if result["method"] == "MOST" and "initial_order" in result:
+            lines.append(most_plan_description(result))
+        if result.get("heuristic_seed"):
+            lines.append("Kolejność przed poprawą lokalną: " + " → ".join(result["heuristic_seed"]))
         self._replace_rows(
             self.production_tree,
             [
@@ -1466,7 +1624,7 @@ class EngineeringModePage(ctk.CTkFrame):
             lines.append(
                 "Komponenty zarezerwowano wspólnie przed porównaniem metod. "
                 + (
-                    "Plan niepełny; optimum dotyczy tylko dopuszczonych zleceń."
+                    "Plan niepełny. Wyniki dotyczą tylko dopuszczonych zleceń."
                     if result["unscheduled_count"]
                     else "Wszystkie zlecenia dopuszczono do produkcji."
                 )
@@ -1478,52 +1636,63 @@ class EngineeringModePage(ctk.CTkFrame):
                 + ("Wynik w limicie." if result["within_sto_limit"] else "WYNIK POZA LIMITEM STO.")
             )
         if result.get("model") == "flowshop":
-            proof = result.get("optimality_status") == "OPTIMAL_CONFIRMED"
+            proof = result.get("admitted_optimality_status", result.get("optimality_status"))
             lines.append(
-                f"Przeplyw przez {result['machine_count']} maszyn; "
-                + ("optimum potwierdzone." if proof else "optimum tej metody niepotwierdzone.")
+                f"Liczba maszyn: {result['machine_count']}. "
+                + ("Dla dopuszczonych zleceń: " if result["unscheduled_count"] and result["scheduled_order"] else "")
+                + PROOF_LABELS.get(proof, "brak oceny optimum") + "."
             )
             if "search_states" in result:
                 lines.append(
-                    f"{METHOD_LABELS[result['method']] if self.experimental.enabled.get() else 'MOpt'}: "
-                    f"{result['search_states']} stanow, {result['search_pruned']} odciec; "
+                    f"{METHOD_LABELS[result['method']]}: "
+                    f"{result['search_states']} stanów, {result['search_pruned']} odcięć, "
                     f"{result['elapsed_s']:.3f} s. {result.get('search_stop_reason', '')}"
                 )
             lines.append(
-                "Suma opoznien po ostatniej maszynie; kolejka wspolna dla wszystkich etapow."
+                "Opóźnienie liczymy po ostatniej operacji. Kolejność jest wspólna dla wszystkich etapów."
             )
         risk = result.get("risk_summary")
         if risk:
             if risk.get("available"):
                 lines.append(
-                    f"Monte Carlo ({risk['iterations']} symulacji, ziarno {risk['seed']}): "
-                    f"sredni koniec {risk['mean_makespan_min']:.2f} min; P90 {risk['p90_makespan_min']:.2f} min.\n"
-                    f"Srednie opoznienie: {risk['mean_lateness_min']:.2f} min; "
-                    f"P90 opoznienia: {risk['p90_lateness_min']:.2f} min. "
+                    f"Wybór planu · {risk['iterations']} prób na kolejność, ziarno {risk['seed']}. "
+                    f"Średnie STO {risk['mean_lateness_min']:.2f} min, P90 STO {risk['p90_lateness_min']:.2f} min. "
                     "Gantt przedstawia harmonogram nominalny."
                 )
+                if "selection_score" in risk:
+                    metric, unit = ("kosztu", "j.p.") if risk["selection_metric"] == "cost" else ("STO", "min")
+                    lines.append(
+                        f"Ocena ryzyka {metric} dla wybranej kolejności wynosi "
+                        f"{risk['selection_score']:.3f} {unit} ({result['risk_candidate_count']} wariantów)."
+                    )
             else:
                 lines.append("Monte Carlo: brak dopuszczonych operacji do symulacji.")
         unscheduled = int(result.get("unscheduled_count", 0))
         validation = result.get("risk_validation_summary", {})
         if validation.get("available") and "mean_tardiness_cost" in validation:
             lines.append(
-                f"Niezależna weryfikacja kosztu: średnia {validation['mean_tardiness_cost']:.2f} j.p.; "
-                f"P90 {validation['p90_tardiness_cost']:.2f} j.p. (ziarno {validation['seed']})."
+                f"Koszt w weryfikacji · średnia {validation['mean_tardiness_cost']:.2f} j.p., "
+                f"P90 {validation['p90_tardiness_cost']:.2f} j.p."
             )
         if validation.get("available"):
             lines.append(
-                f"Niezalezna weryfikacja ({validation['iterations']} symulacji, "
-                f"ziarno {validation['seed']}): srednie opoznienie "
-                f"{validation['mean_lateness_min']:.2f} min; "
-                f"P90 {validation['p90_lateness_min']:.2f} min. "
-                "Kolumna P90 przedstawia te serie; nie sluzy ona do ponownego wyboru planu."
+                f"Niezależna weryfikacja · {validation['iterations']} prób, "
+                f"ziarno {validation['seed']}. Średnie STO "
+                f"{validation['mean_lateness_min']:.2f} min, P90 STO {validation['p90_lateness_min']:.2f} min. "
+                f"Średni czas zakończenia {validation['mean_makespan_min']:.2f} min, "
+                f"P90 końca {validation['p90_makespan_min']:.2f} min."
             )
+            if validation.get("delivery_lots"):
+                lines.append(
+                    f"Partie z ryzykiem opóźnienia: {validation['delivery_lots']}. "
+                    f"Co najmniej jedna spóźniona dostawa w {validation['delivery_delay_probability']:.1%} prób. "
+                    "Wspólna partia ma jeden termin dla wszystkich rezerwacji."
+                )
             if validation.get("mean_ci_available"):
                 low, high = validation["mean_lateness_ci95_min"]
                 lines.append(
-                    f"Przyblizony przedzial 95% dla sredniego opoznienia: "
-                    f"{low:.2f}-{high:.2f} min (nie przedzial pojedynczej realizacji)."
+                    f"Przybliżony 95% przedział ufności dla średniej STO wynosi "
+                    f"od {low:.2f} do {high:.2f} min."
                 )
         if unscheduled:
             lines.append(f"Niezaplanowane zlecenia: {unscheduled}.")
@@ -1577,6 +1746,7 @@ class EngineeringModePage(ctk.CTkFrame):
         self._generation += 1
         self._clear_results()
         sheets = self.objective_code() == "waste"
+        self.mc_iterations.configure(state="disabled" if sheets or self._future is not None else "normal")
         self.method_checkboxes["ROBUST_MC"].configure(state="disabled" if sheets else "normal")
         if sheets:
             self.method_vars["ROBUST_MC"].set(False)
@@ -1704,6 +1874,8 @@ class EngineeringModePage(ctk.CTkFrame):
             self.after_cancel(self._poll_timer)
             self._poll_timer = None
         self.progress.stop()
+        if self._mc_control is not None:
+            self._mc_control.cancel()
         self._executor.shutdown(wait=False, cancel_futures=True)
         super().destroy()
 

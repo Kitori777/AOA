@@ -49,6 +49,24 @@ def result(**overrides):
     }
 
 
+def test_most_description_separates_first_plan_from_selected_order():
+    data = result(
+        method="MOST",
+        objective="cost",
+        initial_order=["Z1", "Z3", "Z2", "Z4", "Z5"],
+        initial_objective=170,
+        scheduled_order=["Z1", "Z2", "Z3", "Z4", "Z5"],
+        total_tardiness_cost=160,
+        search_stop_reason="limit czasu",
+        optimality_status="BEST_FOUND",
+    )
+    context = EngineeringContext("W1.csv", 1, "total", "abc", objective="cost")
+    description = format_result_description(data, context)
+    assert "Kolejność: Z1 -> Z2 -> Z3 -> Z4 -> Z5" in description
+    assert "Pierwszy plan MOST: Z1 → Z3 → Z2 → Z4 → Z5 (170 j.p.)" in description
+    assert "MOST — zatrzymanie: limit czasu" in description
+
+
 def test_csv_round_trip_preserves_polish_text_numbers_and_context(tmp_path, context):
     data = result()
     original = deepcopy(data)

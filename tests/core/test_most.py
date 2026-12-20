@@ -34,6 +34,32 @@ def test_dylewski_handwritten_examples(example, optimum, objective):
         assert result["optimality_status"] == "OPTIMAL_CONFIRMED"
 
 
+@pytest.mark.parametrize("objective", ["cost", "sto"])
+def test_most_art3_w1_preserves_first_descent_before_better_mt_plan(objective):
+    path = next(Path("data/esm/article").rglob("*ART3_Przyklad_2_W1_koszt_160.csv"))
+    result = evaluate_esm_methods(load_esm_jobs(path), ["MOST"], objective=objective)[0]
+    solution = result["flowshop_solution"]
+    nodes = build_most_solution_tree(solution)
+    assert [(n.node_id, n.parent_id, n.edge_label) for n in nodes[:5]] == [
+        ("B1", "", ""),
+        ("B2", "B1", "Z5"),
+        ("B3", "B2", "Z4"),
+        ("B4", "B3", "Z2"),
+        ("B5", "B4", "Z3"),
+    ]
+    assert [(row.index, row.priority) for row in solution.trace[4, 3]["candidates"]] == [
+        (1, 50),
+        (2, 60),
+        (0, 70),
+    ]
+    assert "Z2" not in nodes[2].cut_orders
+    assert nodes[4].leaf and nodes[4].score == result["initial_objective"] == 170
+    assert nodes[5].parent_id == "B3" and nodes[5].edge_label == "Z3"
+    assert nodes[6].chosen and nodes[6].leaf and nodes[6].score == 160
+    assert solution.confirmed and result["scheduled_order"] == ["Z1", "Z2", "Z3", "Z4", "Z5"]
+    assert all(n.node_id.startswith("B") for n in nodes)
+
+
 def test_most_art3_w1_shows_cut_below_z5_for_z3():
     path = next(Path("data/esm/article").rglob("*ART3_Przyklad_2_W1_koszt_160.csv"))
     result = evaluate_esm_methods(load_esm_jobs(path), ["MOST"], objective="cost")[0]
@@ -41,8 +67,12 @@ def test_most_art3_w1_shows_cut_below_z5_for_z3():
     regular = build_most_solution_tree(solution)
     detailed = build_most_solution_tree(solution, show_cut_blocks=True)
     root = detailed[0]
-    z5 = next(node for node in detailed if node.parent_id == root.node_id and node.edge_label == "Z5")
-    cut = next(node for node in detailed if node.parent_id == z5.node_id and node.edge_label == "Z3")
+    z5 = next(
+        node for node in detailed if node.parent_id == root.node_id and node.edge_label == "Z5"
+    )
+    cut = next(
+        node for node in detailed if node.parent_id == z5.node_id and node.edge_label == "Z3"
+    )
     assert cut.node_id.startswith("O") and cut.cut_reason
     assert cut.article_lines[:2] == (
         "S′=140−30=110, Kop=80+70=150",
@@ -133,6 +163,28 @@ def test_most_art3_w2_shows_first_route_separately_from_verified_optimum():
     assert solution.confirmed
 
 
+def test_most_records_when_a_better_sibling_closes_an_initially_open_choice():
+    source = next(Path("data/esm/article").rglob("*W2_koszt_300_zamiast_330.csv"))
+    result = evaluate_esm_methods(load_esm_jobs(source), ["MOST"], objective="cost")[0]
+    trace = result["flowshop_solution"].trace
+    for path, index in [((), 4), ((1,), 2), ((1, 3, 4), 0)]:
+        assert trace[path]["entry_limit"] == 350
+        assert trace[path]["cuts"][index] == (320, 300)
+        assert index in trace[path]["choice_cuts"]
+    assert trace[1, 3]["choice_cuts"] == set()
+    assert trace[(0,)]["entry_limit"] == 300
+
+
+def test_three_machine_leaf_distinguishes_bound_from_actual_completions():
+    jobs = load_esm_jobs("data/esm/two_stage/07_line_m3/07_line_m3.csv")
+    result = evaluate_esm_methods(jobs, ["MOST"], n_machines=3, objective="cost")[0]
+    nodes = build_most_solution_tree(result["flowshop_solution"])
+    best = next(n for n in nodes if n.leaf and n.chosen)
+    assert "LB=28+20=48" in best.details
+    assert "C na M3 = (19, 21, 27, 30) min" in best.details
+    assert "Koszt=20+8+5+16=49 j.p." in best.details
+
+
 def test_most_checks_machine_two_availability_before_giving_zero_priority():
     jobs = [
         FlowShopJob("Z1", 2, 5, machine_times=(1, 1), tardiness_cost_per_min=0),
@@ -142,6 +194,7 @@ def test_most_checks_machine_two_availability_before_giving_zero_priority():
     first, second = result.initial_trace[()]["candidates"]
     assert jobs[first.index].job_id == "Z2" and first.tardiness == 0
     assert jobs[second.index].job_id == "Z1" and second.tardiness == 7
+    assert second.completion_bound == 12
     assert second.charge == 0
 
 

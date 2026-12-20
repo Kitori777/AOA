@@ -15,34 +15,39 @@ zewnętrznej usługi do podstawowej pracy.
 ## Najważniejsze możliwości
 
 - Osobny tryb **Praca inżynierska** dla projektu ESM: MT/EDD, MO/SPT,
-  MZO/LPT, MOpt, ECO Waste, Component Ready + EDD i Robust Monte Carlo
+  MZO/LPT, MOpt, MOST, ECO Waste, Component Ready + EDD i Robust Monte Carlo
   dla przepływu przez **1–8 maszyn**, do **10 zleceń**.
   Główny plik to `data/esm/esm_jobs.csv`: jeden czas na zlecenie, początkowo
   wybrane są 3 maszyny. Program przygotowuje operacje podczas obliczeń,
-  bez zmiany CSV. Sposób rozłożenia czasu wybiera się w ustawieniach.
+  bez zmiany CSV. Wybór przykładu z menu przywraca liczbę maszyn z danych.
+  Wybierz **START** z listy dla przykładu MOST na jednej maszynie.
   Drzewo, ranking i Gantt używają tego samego
   modelu przepływu. Główny przycisk **Utwórz wykresy Gantta (2 × 2)** pokazuje
-  wszystkie zaznaczone metody, po cztery na zakładkę. Okno dopasowuje wykresy
+  od jednej do czterech wybranych metod. Okno dopasowuje wykresy
   do rozmiaru ekranu. W Theory dostępne jest też porównanie MT/MO/MZO/MOpt.
   Wszystkie panele mają wspólną skalę czasu i kolory zleceń.
+  **Wszystkie drzewa i porównanie** pozwala zestawić do czterech widoków.
+  [Instrukcja MOST](docs/flowshop.md#jak-czytać-drzewo-most) opisuje pierwszy
+  wybór, najlepszy plan i dodatkowy widok z blokami O.
   Drzewo przesuwa się przez przytrzymanie lewego przycisku myszy i przeciągnięcie.
   Nawigacja przesuwa gotowy obraz; nie przerysowuje całego drzewa przy ruchu myszy.
   Ustawienia rozdzielają produkcję, cel i algorytmy. Opcje „Opóźnienia”,
   „Koszt opóźnień” oraz „Odpad” mają krótkie wyjaśnienia, a sposób liczenia czasu
-  pokazuje przykład z danych. Zestawy „Podstawowe · 4”, „Rozszerzone · 3”
-  i „Wszystkie · 7” mają licznik zaznaczonych metod.
+  pokazuje przykład z danych. Liczniki zestawów „Podstawowe”, „Rozszerzone”
+  i „Wszystkie” uwzględniają dostępność metod dla bieżących danych i celu.
   Gotowe wyniki i operacje można zapisać do CSV dla Excela, opis skopiować do
-  schowka, a wszystkie zakładki Ganttów wyeksportować do PNG i SVG.
+  schowka, a wykresy Gantta wyeksportować do PNG i SVG.
   [Tryb kosztowy](docs/engineering-costs.md) uwzględnia stawkę i dopuszczalne
   opóźnienie każdego zlecenia, edytowane w pamięci bez zmiany głównego CSV.
   MOpt i heurystyki mogą minimalizować koszt, a Robust ocenia średnią i P90
   kosztu w symulacjach. W `data/esm/article/costs` jest 16 wariantów ze źródeł.
-  Opcja [Minimalizacja odpadu [kg]](docs/engineering-waste.md) nadaje pierwszeństwo
-  odpadowi w ECO i porównaniu z MOpt; remisy rozstrzygają STO i koniec produkcji.
-  Lista przykładów zawiera tylko dane z publikacji i główny plik.
+  [Minimalizacja odpadu arkuszy](docs/engineering-waste.md) uwzględnia
+  dopuszczalny wzrost STO o ε względem minimum STO.
+  [Lista 52 przykładów](data/esm/README.md) obejmuje również [dziewiętnaście przykładów
+  dwóch kolejek](data/esm/two_stage/README.md) i analizę „co jeśli”.
   Pozycja **ART3 | 300 zamiast 330 | przykład 2, W2** pozwala od razu
-  sprawdzić sporny wynik z tabeli 4. Przypadki syntetyczne znajdują się
-  wyłącznie w `tests/fixtures/esm`, poza listą programu.
+  sprawdzić sporny wynik z tabeli 4. Dodatkowe dane testowe znajdują się
+  w `tests/fixtures/esm`, poza listą programu.
   Testowy zestaw `esm_flow_10_eco_components.csv` zawiera gotowość
   komponentów, materiały, odpad i przezbrojenia na każdej z trzech maszyn.
   Osiem opisanych studiów przypadku obejmuje też przerwany MOpt, opłacalny

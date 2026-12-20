@@ -9,6 +9,7 @@ from dataclasses import replace
 from textwrap import wrap
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
 from matplotlib.patches import FancyArrowPatch, Rectangle
@@ -16,6 +17,31 @@ from matplotlib.path import Path
 from matplotlib.textpath import TextToPath
 
 from AOA.core.esm_project import EsmTreeNode
+
+PLAN_COLOR = "#16803c"
+MT_COLOR = "#b47700"
+
+
+def tree_legend(figure: Figure) -> list[tuple[str, str]]:
+    """Use the visible artists, including after isolating a single branch."""
+    ax = figure.axes[0]
+    blocks = [
+        p for p in ax.patches if p.get_visible() and (p.get_gid() or "").startswith("tree-block-")
+    ]
+    colors = {p.get_edgecolor() for p in blocks}
+    entries = []
+    if to_rgba(PLAN_COLOR) in colors:
+        entries.append(("●  Wybrany plan", "#59d99d"))
+    if to_rgba(MT_COLOR) in colors:
+        entries.append(("●  Fragment MT", "#f7c553"))
+    if any(
+        (line.get_gid() or "").startswith("cut-order-") and line.get_visible() for line in ax.lines
+    ):
+        entries.append(("×  Odcięcie", "#ff9696"))
+    if any(p.get_gid().startswith("tree-block-O") for p in blocks):
+        entries.append(("O  Opcja odrzucona po sprawdzeniu", "#ffb8ae"))
+    return entries
+
 
 _SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 _SYMBOLS = {
@@ -69,7 +95,9 @@ def tree_branch_views(
     return views
 
 
-def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt") -> Figure:
+def build_article_tree_figure(
+    nodes: list[EsmTreeNode], *, method: str = "MOpt", title: str = ""
+) -> Figure:
     article = bool(nodes[0].article_lines)
     if not article:
         cuts: dict[str, list[EsmTreeNode]] = defaultdict(list)
@@ -89,20 +117,49 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
     for node in nodes[1:]:
         children[node.parent_id].append(node)
     lines: dict[str, tuple[str, ...]] = {}
+    selected_rows: dict[str, int] = {}
     widths: dict[str, float] = {}
     box_heights: dict[str, float] = {}
     heights: dict[int, float] = defaultdict(float)
     label_widths: dict[str, float] = {}
     for node in nodes:
         # Keep individual formulas intact when there are many candidates.
-        if article:
+        if node.decision_rows:
+            first, _, *notes = node.article_lines
+            destinations = {c.edge_label: c.node_id for c in children[node.node_id]}
+            selected = {c.edge_label for c in children[node.node_id] if c.chosen}
+            # MOST records B blocks in search order. O blocks are never descents.
+            if method == "MOST" and selected:
+                first_branch = next(c for c in children[node.node_id] if not c.cut_reason)
+                if not first_branch.chosen:
+                    destinations[first_branch.edge_label] += " (pierwszy wybór)"
+            for index, (label, _) in enumerate(node.decision_rows, 1):
+                if label in selected:
+                    selected_rows[node.node_id] = index
+            # Keep each candidate's calculation and destination on the same line.
+            rows = [
+                formula + (f"  → {destinations[label]}" if label in destinations else "")
+                for label, formula in node.decision_rows
+            ]
+            # Show individual inequalities only for cuts present in this view.
+            visible_notes = [
+                s
+                for s in notes
+                if not s.startswith("Odcięcia:") and (" ×  " not in s or node.cut_orders)
+            ]
+            text = tuple(map(_formula, (first, *rows, *visible_notes)))
+        elif article:
             first, candidates, *result = node.article_lines
             parts = re.split(r", (?=p\()", candidates)
             grouped: list[str] = []
             for part in parts:
                 joined = f"{grouped[-1]}, {part}" if grouped else part
                 formula = _formula(joined)
-                if grouped and measure(formula, font, "$" in formula)[0] <= 295:
+                if (
+                    not node.cut_reason
+                    and grouped
+                    and measure(formula, font, "$" in formula)[0] <= 295
+                ):
                     grouped[-1] = joined
                 else:
                     grouped.append(part)
@@ -141,7 +198,7 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
                 for cut in cuts[node.node_id]
             ]
             raw_lines = (
-                node.edge_label or "Przepływ od początku",
+                node.edge_label or ("Przepływ od początku" if method == "MOpt" else method),
                 *node.details.splitlines(),
                 *(
                     "Odcięcia · " + " · ".join(cut_notes[i : i + 3])
@@ -156,7 +213,8 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
         lines[node.node_id] = text
         prefix = measure(f"({node.node_id}) ", bold, False)[0]
         widths[node.node_id] = 18 + max(
-            measure(line, font, "$" in line)[0] + (prefix if i == 0 else 0)
+            measure(line, bold if i == selected_rows.get(node.node_id) else font, "$" in line)[0]
+            + (prefix if i == 0 else 0)
             for i, line in enumerate(text)
         )
         box_heights[node.node_id] = 16 + 14 * len(text)
@@ -164,13 +222,15 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
         for label in (*node.cut_orders, node.edge_label):
             label_widths[label] = max(24, measure(_job_label(label), font, False)[0] + 12)
 
-    branches = {
-        node.node_id: sorted(
-            [(child.edge_label, child.node_id) for child in children[node.node_id]]
-            + [(label, "") for label in node.cut_orders]
-        )
-        for node in nodes
-    }
+    branches = {}
+    for node in nodes:
+        spokes = [(child.edge_label, child.node_id) for child in children[node.node_id]]
+        spokes.extend((label, "") for label in node.cut_orders)
+        # MOST block numbers follow the actual order of exploration.
+        if method == "MOST" and len(children[node.node_id]) == 1 and node.cut_orders:
+            # Put short crossed exits on both sides of the continuing branch.
+            spokes.insert(len(node.cut_orders) // 2, spokes.pop(0))
+        branches[node.node_id] = spokes if method == "MOST" else sorted(spokes)
     for node_id, spokes in branches.items():
         if spokes:
             widths[node_id] = max(
@@ -244,28 +304,87 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
             *(tops[node.depth] - heights[node.depth] - 46 for node in nodes if node.cut_orders),
         ]
     )
-    top = 42
+    node_tops = {n.node_id: tops[n.depth] for n in nodes}
+    side_edges = {}
+    # In a long descent with several short alternatives, place the first
+    # subtree on the left and stack the alternatives to the right of the root.
+    # Only use this layout if the other branches end after at most one check.
+    main, *alternatives = children[root] or [None]
+    if (
+        method == "MOST"
+        and main is not None
+        and 2 <= len(alternatives) <= 5
+        and any(not c.cut_reason for c in children[main.node_id])
+        and all(
+            not children[n.node_id]
+            or (len(children[n.node_id]) == 1 and children[n.node_id][0].cut_reason)
+            for n in alternatives
+        )
+    ):
+        main_id = main.node_id
+        contour = pack(main_id)
+        main_x = margin - min(lo for lo, _ in contour)
+        place(main_id, main_x)
+        channel = (
+            max(label_widths[n.edge_label] for n in children[root]) + 32 + 10 * len(alternatives)
+        )
+        root_left = main_x + widths[main_id] / 2 + channel
+        centers[root] = root_left + widths[root] / 2
+        right_edge = root_left + widths[root]
+        side_edges[main_id] = (root_left, -24, root_left - channel, -24)
+        for n in nodes[1:]:
+            # Keep the second row clear of the root's short downward exits.
+            node_tops[n.node_id] -= tops[1] + (
+                max(0, heights[0] - heights[1]) if n.depth > 1 else 0
+            )
+        cursor = 0.0
+        # Route each vertical segment outside the entire left subtree, including O blocks.
+        channel_start = max(right_edge, main_x + max(hi for _, hi in contour))
+        side_left = channel_start + channel
+        width = side_left + margin
+        for i, n in enumerate(alternatives):
+            nid = n.node_id
+            group = [n, *children[nid]]
+            column_width = max(widths[item.node_id] for item in group)
+            width = max(width, side_left + column_width + margin)
+            place(nid, side_left + column_width / 2)
+            start = -(i + 1) * box_heights[root] / (len(alternatives) + 1)
+            end = cursor - box_heights[nid] / 2
+            side_edges[nid] = (right_edge, start, centers[nid] - widths[nid] / 2, end)
+            for item in group:
+                node_tops[item.node_id] = cursor
+                cursor -= heights[item.depth] + vertical_gap
+        bottom = min(
+            node_tops[n.node_id] - heights[n.depth] - (58 if n.cut_orders else margin)
+            for n in nodes
+        )
+    if not title:
+        title = (
+            f"Drzewo rozwiazania {method}" if article else f"Drzewo {method} · przepływ od początku"
+        )
+        if method == "MOST":
+            title = "Drzewo rozwiązania MOST"
+    title_lines = wrap(title, max(24, int((width - 20) / 7)))
+    top = 42 + 15 * (len(title_lines) - 1)
     figure = Figure(figsize=(width / 72, (top - bottom) / 72), dpi=110)
     FigureCanvasAgg(figure)
     ax = figure.add_axes((0, 0, 1, 1))
     ax.set(xlim=(0, width), ylim=(bottom, top))
     ax.set_axis_off()
-    title = "Drzewo rozwiazania MOpt" if article else "Drzewo MOpt · przepływ od początku"
-    if method == "MOST":
-        title = "Drzewo rozwiązania MOST"
     ax.set_title(
-        title,
-        y=1 - 24 / (top - bottom),
+        "\n".join(title_lines),
+        parse_math=False,
+        y=1 - (top - 18) / (top - bottom),
         pad=0,
         fontsize=11,
         fontfamily="serif",
     )
     by_id = {node.node_id: node for node in nodes}
-    green, yellow, red = "#16803c", "#b47700", "#b52222"
+    green, yellow, red = PLAN_COLOR, MT_COLOR, "#b52222"
     for node in nodes:
         node_id = node.node_id
         x = centers[node_id]
-        y = tops[node.depth]
+        y = node_tops[node_id]
         row_height = heights[node.depth]
         box_height = box_heights[node_id]
         box_width = widths[node_id]
@@ -288,17 +407,21 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
         ax.text(left + 9, y - 9, prefix, va="top", fontproperties=bold)
         shift = measure(prefix, bold, False)[0]
         for i, line in enumerate(lines[node_id]):
+            active = i == selected_rows.get(node_id)
             ax.text(
                 left + 9 + (shift if i == 0 else 0),
                 y - 9 - i * 14,
                 line,
                 va="top",
-                fontproperties=font,
+                fontproperties=bold if active else font,
+                color="#11632e" if active else red if " ×  " in line else "black",
+                gid=f"tree-choice-{node_id}" if active else None,
             )
 
         spokes = branches[node_id]
-        tags_width = sum(label_widths[label] for label, _ in spokes)
-        gaps = max(0, len(spokes) - 1)
+        downward = [(label, child) for label, child in spokes if child not in side_edges]
+        tags_width = sum(label_widths[label] for label, _ in downward)
+        gaps = max(0, len(downward) - 1)
         gap = max(8, (0.78 * box_width - tags_width) / max(1, gaps))
         tag_left = x - (tags_width + gap * gaps) / 2
         for i, ((label, child), end_x) in enumerate(zip(spokes, ends[node_id], strict=True)):
@@ -308,30 +431,46 @@ def build_article_tree_figure(nodes: list[EsmTreeNode], *, method: str = "MOpt")
                 if destination and destination.chosen
                 else yellow
                 if destination and destination.mt_reference
+                else "#334155"
+                if method == "MOST" and destination and not destination.cut_reason
                 else red
             )
             tag_width = label_widths[label]
-            tag_x = tag_left + tag_width / 2
-            tag_left += tag_width + gap
-            start_y = y - row_height
-            tag_y = start_y - 21
-            ax.plot((tag_x, tag_x), (y - box_height, tag_y + 9), color=color, lw=1.2)
-            stem = (tag_x, tag_y - 9)
-            if child:
-                # The diagonal starts below all cutoff tips on this level.
-                end_y = tops[node.depth + 1]
-                route = [stem, (tag_x, start_y - 47), (end_x, end_y + 7), (end_x, end_y)]
+            if child in side_edges:
+                sx, sy, ex, ey = side_edges[child]
+                bend = (sx + ex) / 2 if ex < sx else channel_start + 10 * (len(side_edges) - i)
+                route = [(sx, sy), (bend, sy), (bend, ey), (ex, ey)]
+                tag_x = (sx + ex) / 2 if ex < sx else ex - tag_width / 2 - 12
+                tag_y = ey
             else:
-                route = [stem, (tag_x, start_y - 41)]
+                tag_x = tag_left + tag_width / 2
+                tag_left += tag_width + gap
+                if (
+                    method == "MOST"
+                    and child
+                    and len(children[node_id]) == 1
+                    and abs(tag_x - x) <= gap - 5
+                ):
+                    tag_x = x
+                start_y = y - row_height
+                tag_y = start_y - 21
+                ax.plot((tag_x, tag_x), (y - box_height, tag_y + 9), color=color, lw=1.2)
+                stem = (tag_x, tag_y - 9)
+                if child:
+                    end_y = node_tops[child]
+                    route = [stem, (tag_x, start_y - 47), (end_x, end_y + 7), (end_x, end_y)]
+                else:
+                    route = [stem, (tag_x, start_y - 41)]
             ax.add_patch(
                 FancyArrowPatch(
                     path=Path(route),
                     arrowstyle="-|>",
-                    linewidth=1.1,
+                    linewidth=1.8 if method == "MOST" and color == green else 1.1,
                     mutation_scale=9,
                     joinstyle="round",
                     capstyle="round",
                     color=color,
+                    gid=f"tree-arrow-{node_id}-{child or label}",
                 )
             )
             ax.add_patch(

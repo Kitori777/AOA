@@ -220,7 +220,7 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         self.count_label.grid(row=0, column=1, sticky="e")
         self.methods_note = ctk.CTkLabel(
             self.methods_bar,
-            text="Podstawowe: MT, MO, MZO, MOpt. Rozszerzone: ECO, Komponenty, Robust.",
+            text="Podstawowe: MT, MO, MZO, MOpt. Rozszerzone: MOST, ECO, Komponenty, Robust.",
             text_color=COLORS["text_muted"],
             justify="left",
             anchor="w",
@@ -231,7 +231,7 @@ class EngineeringSettingsPanel(ctk.CTkFrame):
         presets.grid(row=2, column=0, columnspan=2, sticky="w")
         self.preset_buttons = {}
         for index, (code, label) in enumerate(
-            (("basic", "Podstawowe · 4"), ("extra", "Rozszerzone · 3"), ("all", "Wszystkie · 7"))
+            (("basic", "Podstawowe"), ("extra", "Rozszerzone"), ("all", "Wszystkie"))
         ):
             button = ctk.CTkButton(
                 presets,

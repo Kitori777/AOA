@@ -1315,20 +1315,49 @@ def _matches_pdf_sample_signature(jobs: list[dict[str, float | str]]) -> bool:
     )
 
 
+def _simple_time_columns(df: pd.DataFrame) -> tuple[str, str] | None:
+    """Only the unconstrained single-machine model admits C = remaining work."""
+    if any(str(c).startswith("czas_m") and str(c).endswith("_min") for c in df):
+        return None
+    if set(df) & {
+        "produkt_id",
+        "stock_status",
+        "status_magazynu",
+        "komponenty_od_min",
+        "components_ready_min",
+        "components_ready_h",
+        "czas_przezbrojenia_min",
+        "przezbrojenie_min",
+        "maszyna",
+        "machine_id",
+        "setup_time",
+    }:
+        return None
+    for times, dues in [
+        (["czas_obrobki_min"], ["termin_min"]),
+        (["czas_produkcji_h"], ["termin_h"]),
+        (["czas_obrobki", "time", "processing_time"], ["wymagany_termin", "due", "due_date"]),
+    ]:
+        time, due = _first_existing_column(df, times), _first_existing_column(df, dues)
+        if time and due:
+            return time, due
+    return None
+
+
 def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list[dict[str, str]]:
     job_col = _first_existing_column(df, ["sto_job_id", "job_id", "zlecenie", "id"])
-    time_col = _first_existing_column(
-        df, ["czas_produkcji_h", "czas_obrobki", "time", "processing_time"]
-    )
-    due_col = _first_existing_column(df, ["termin_h", "wymagany_termin", "due", "due_date"])
-    if not time_col or not due_col:
+    pair = _simple_time_columns(df)
+    if not pair:
         return []
-
+    time_col, due_col = pair
     source = df[[c for c in [job_col, time_col, due_col] if c in df.columns]].copy()
     source[time_col] = pd.to_numeric(source[time_col], errors="coerce")
     source[due_col] = pd.to_numeric(source[due_col], errors="coerce")
-    source = source.dropna(subset=[time_col, due_col]).head(7)
-    if len(source) < 2:
+    if (
+        not 1 <= len(source) < max_nodes
+        or source.isna().any().any()
+        or (source[time_col] <= 0).any()
+    ):
         return []
 
     jobs: list[dict[str, float | str]] = []
@@ -1348,7 +1377,6 @@ def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list
         )
 
     total_time = sum(float(j["t"]) for j in jobs)
-    max_depth = min(len(jobs), 4)
     node_counter = 0
     records: list[dict[str, str]] = []
     scored_leaves: list[tuple[float, list[str]]] = []
@@ -1372,7 +1400,7 @@ def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list
         )
         return node_id
 
-    root_details = f"S0={total_time:.2f}; t=[{time_col}]; d=[{due_col}]"
+    root_details = f"Od końca · S={total_time:.2f}; t=[{time_col}]; d=[{due_col}]"
     root_id = add_node("", "", root_details, 0.0, 0)
 
     def expand(
@@ -1383,7 +1411,7 @@ def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list
         path: list[str],
         depth: int,
     ):
-        if depth >= max_depth or not remaining or len(records) >= max_nodes:
+        if not remaining:
             scored_leaves.append((kop, path.copy()))
             return
 
@@ -1392,16 +1420,18 @@ def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list
             p_val = max(0.0, s_left - float(job["d"]))
             score = kop + p_val
             candidates.append((score, job, p_val))
-        candidates.sort(key=lambda item: (item[0], float(item[1]["d"]), float(item[1]["t"])))
+        candidates.sort(key=lambda item: (s_left - float(item[1]["d"]), str(item[1]["jid"])))
 
-        for score, job, p_val in candidates[: min(4, len(candidates))]:
-            if len(records) >= max_nodes:
+        for score, job, p_val in candidates:
+            if len(records) + len(remaining) > max_nodes:
+                records[0]["details"] = f"Próba do {max_nodes} bloków. " + root_details
                 break
             next_s = s_left - float(job["t"])
-            edge = str(job["jid"]) if str(job["jid"]).startswith("z") else f"z{job['jid']}"
+            edge = str(job["jid"]) if str(job["jid"]).lower().startswith("z") else f"z{job['jid']}"
             details = (
-                f"S'={next_s:.2f}; Kop={score:.2f}; "
-                f"p={p_val:.2f}; t={float(job['t']):.2f}; d={float(job['d']):.2f}"
+                f"C={s_left:.2f}, d={float(job['d']):.2f}; "
+                f"p={s_left - float(job['d']):.2f}, op={p_val:.2f}; "
+                f"S'={next_s:.2f}, STO={score:.2f}"
             )
             child_id = add_node(node_id, edge, details, score, depth + 1)
             next_remaining = [candidate for candidate in remaining if candidate is not job]
@@ -1451,6 +1481,64 @@ def _infer_heuristic_tree_records(df: pd.DataFrame, max_nodes: int = 80) -> list
     return records
 
 
+def _engineering_plan_records(df: pd.DataFrame, max_nodes: int) -> list[dict[str, str]]:
+    """One branch per exported plan. Only the final operation completes a job."""
+    operation = {"zlecenie", "zaplanowane", "maszyna", "koniec_min"} <= set(df)
+    if not {"metoda", "status_optimum"} <= set(df) or not (operation or "kolejnosc" in df):
+        return []
+    root = dict(
+        id="B1", parent="", label="Plany", details="Kolejność wykonania", edge_label="", level="0"
+    )
+    records = [root]
+    groups = (
+        df.groupby("metoda", sort=False)
+        if operation
+        else ((row["metoda"], df.iloc[[i]]) for i, (_, row) in enumerate(df.iterrows()))
+    )
+    for method, group in groups:
+        if operation:
+            active = group[group["zaplanowane"].astype(str).str.lower() == "tak"]
+            machines = pd.to_numeric(active["maszyna"], errors="coerce")
+            last = active[machines == machines.max()].sort_values(
+                "koniec_min", key=lambda col: pd.to_numeric(col, errors="coerce"), kind="stable"
+            )
+            steps = [
+                (_clean_tree_value(row["zlecenie"]), f"Koniec {row['koniec_min']} min")
+                for _, row in last.iterrows()
+            ]
+        else:
+            order = _clean_tree_value(group.iloc[0]["kolejnosc"]).replace("→", "->")
+            steps = [(job.strip(), "") for job in order.split("->") if job.strip()]
+        if not steps:
+            root["details"] += f" · {method} bez planu"
+            continue
+        if len(records) + len(steps) > max_nodes:
+            root["details"] += f" · limit {max_nodes} bloków"
+            break
+        parent = root["id"]
+        for level, (job, details) in enumerate(steps, 1):
+            node_id = f"B{len(records) + 1}"
+            records.append(
+                dict(
+                    id=node_id,
+                    parent=parent,
+                    label=job,
+                    details=(f"{method}; {details}" if level == 1 else details),
+                    edge_label=job,
+                    level=str(level),
+                )
+            )
+            parent = node_id
+    return records
+
+
+def _tree_best(record: dict[str, str]) -> bool:
+    return (
+        _clean_tree_value(record.get("is_best")).lower() in {"1", "1.0", "true", "tak"}
+        or _clean_tree_value(record.get("status")).lower() == "best"
+    )
+
+
 def _solution_tree_records(
     df: pd.DataFrame,
     x_col: str | None = None,
@@ -1473,23 +1561,21 @@ def _solution_tree_records(
                 for item in parsed[:max_nodes]:
                     if not isinstance(item, dict):
                         continue
-                    node_id = _clean_tree_value(item.get("id") or item.get("node_id"))
+                    node_id = _clean_tree_value(item.get("id", item.get("node_id")))
                     if not node_id:
                         continue
                     records.append(
                         {
                             "id": node_id,
-                            "parent": _clean_tree_value(
-                                item.get("parent") or item.get("parent_id")
-                            ),
+                            "parent": _clean_tree_value(item.get("parent", item.get("parent_id"))),
                             "label": _clean_tree_value(item.get("label")) or node_id,
                             "details": _clean_tree_value(item.get("details")),
                             "edge_label": _clean_tree_value(
                                 item.get("edge_label") or item.get("edge")
                             ),
                             "level": _clean_tree_value(item.get("level")),
-                            "score": _clean_tree_value(item.get("score") or item.get("kop")),
-                            "is_best": _clean_tree_value(item.get("is_best")),
+                            "score": _clean_tree_value(item.get("score", item.get("kop"))),
+                            "is_best": _clean_tree_value(item.get("is_best", item.get("chosen"))),
                             "status": _clean_tree_value(item.get("status")),
                         }
                     )
@@ -1517,10 +1603,10 @@ def _solution_tree_records(
 
     if id_col and parent_col:
         records = []
-        source = df.head(max_nodes).copy()
+        source = df
         if order_col:
             source = source.sort_values(order_col, kind="stable")
-        for index, row in source.iterrows():
+        for index, row in source.head(max_nodes).iterrows():
             node_id = _clean_tree_value(row.get(id_col))
             if not node_id:
                 node_id = f"N{index + 1}"
@@ -1568,13 +1654,13 @@ def _solution_tree_records(
                     record["parent"] = "__root__"
         return records
 
-    heuristic_records = _infer_heuristic_tree_records(df, max_nodes=max_nodes)
-    if heuristic_records:
-        return heuristic_records
+    plans = _engineering_plan_records(df, max_nodes)
+    if plans:
+        return plans
 
     sto_order_col = _first_existing_column(df, ["sto_order", "order", "kolejnosc", "lp"])
     if sto_order_col:
-        source = df.head(max_nodes).copy().sort_values(sto_order_col, kind="stable")
+        source = df.sort_values(sto_order_col, kind="stable").head(max_nodes)
         records = []
         for index, (_, row) in enumerate(source.iterrows(), start=1):
             node_id = f"B{index}"
@@ -1598,12 +1684,17 @@ def _solution_tree_records(
                     "parent": "" if index == 1 else f"B{index - 1}",
                     "label": node_id,
                     "details": "; ".join(detail_parts[:4]),
-                    "edge_label": "" if index == 1 else f"z{index - 1}",
+                    "edge_label": ""
+                    if index == 1
+                    else _clean_tree_value(row.get("sto_job_id", f"z{index}")),
                     "level": str(index - 1),
                 }
             )
         return records
 
+    heuristic_records = _infer_heuristic_tree_records(df, max_nodes=max_nodes)
+    if heuristic_records:
+        return heuristic_records
     numeric_cols = _numeric_columns(df)
     x_name = x_col if x_col in df.columns else (numeric_cols[0] if numeric_cols else df.columns[0])
     y_name = (
@@ -1617,13 +1708,13 @@ def _solution_tree_records(
             "id": "B1",
             "parent": "",
             "label": "B1",
-            "details": f"Start: {x_name}, {y_name}, {z_name}",
+            "details": f"Dane bez śladu decyzji: {x_name}, {y_name}, {z_name}",
             "edge_label": "",
             "level": "0",
         }
     ]
     for index, (_, row) in enumerate(df.head(min(max_nodes - 1, 24)).iterrows(), start=2):
-        parent = "B1" if index <= 5 else f"B{max(2, index // 2)}"
+        parent = "B1"
         label = f"B{index}"
         tree_details: list[str] = []
         for column in (str(x_name), str(y_name), str(z_name)):
@@ -1656,13 +1747,9 @@ def solution_tree_summary(
 
     def has_status(record: dict[str, str], tokens: tuple[str, ...]) -> bool:
         status = _clean_tree_value(record.get("status")).lower()
-        return any(token in status for token in tokens)
+        return any((token == status if token == "red" else token in status) for token in tokens)
 
-    best = [
-        record
-        for record in records
-        if _clean_tree_value(record.get("is_best")) == "1" or has_status(record, ("best",))
-    ]
+    best = [record for record in records if _tree_best(record)]
     visited = [
         record
         for record in records
@@ -1739,9 +1826,7 @@ def build_solution_tree_template_csv(path: str | Path) -> Path:
 def build_solution_tree_figure_from_records(
     records: list[dict[str, str]],
     *,
-    title: str = (
-        "SolutionTree - drzewo rozwiazan (warianty STO) | zielone = poprawna/najlepsza sciezka"
-    ),
+    title: str = ("SolutionTree - drzewo rozwiazan"),
     detail_line_limit: int = 4,
 ) -> Figure:
     """Render normalized solution-tree records with the shared AOA tree style."""
@@ -1784,9 +1869,7 @@ def build_solution_tree_figure_from_records(
     fig = Figure(figsize=(fig_width, fig_height), dpi=100, facecolor="#f8fafc")
     FigureCanvasAgg(fig)
     ax = fig.add_subplot(111)
-    best_nodes = {
-        record["id"] for record in records if _clean_tree_value(record.get("is_best")) == "1"
-    }
+    best_nodes = {record["id"] for record in records if _tree_best(record)}
 
     def is_recovered(record: dict[str, str]) -> bool:
         status = _clean_tree_value(record.get("status")).lower()
@@ -1798,8 +1881,9 @@ def build_solution_tree_figure_from_records(
     def is_rejected(record: dict[str, str]) -> bool:
         status = _clean_tree_value(record.get("status")).lower()
         return any(
-            token in status for token in ("red", "odrzu", "reject", "discard", "pruned", "failed")
-        ) or not (record["id"] in best_nodes or is_recovered(record))
+            (token == status if token == "red" else token in status)
+            for token in ("red", "odrzu", "reject", "discard", "pruned", "failed")
+        ) and not (record["id"] in best_nodes or is_recovered(record))
 
     for record in records:
         parent = record["parent"]
@@ -1885,7 +1969,7 @@ def _solution_tree_figure(
     y_col: str | None = None,
     z_col: str | None = None,
 ) -> Figure:
-    records = _solution_tree_records(df, x_col, y_col, z_col, max_nodes=32)
+    records = _solution_tree_records(df, x_col, y_col, z_col, max_nodes=80)
     return build_solution_tree_figure_from_records(records)
 
 
@@ -2562,7 +2646,8 @@ def build_d3_html_report(
     let treeZoomTransform = d3.zoomIdentity;
     let treeZoomBehavior = null;
     const deletedTreeNodes = new Set();
-    const treeAlgorithms = ["Dane z pliku", "EDD - najblizszy termin", "SPT - najkrotszy czas", "LPT - najdluzszy czas", "Min Kop - najmniejsza kara"];
+    const timePair = {json.dumps(_simple_time_columns(df))};
+    const treeAlgorithms = !timePair ? ["Dane z pliku"] : ["Dane z pliku", "EDD - najblizszy termin", "SPT - najkrotszy czas", "LPT - najdluzszy czas", "Min p - od końca"];
     const chartOptions = {chart_options_js};
     const chartPickerMeta = {chart_picker_meta_js};
     const libraryOptions = {library_options_js};
@@ -3275,6 +3360,7 @@ def build_d3_html_report(
 
     function treeNumber(row, candidates) {{
       for (const col of candidates) {{
+        if (row[col] == null || String(row[col]).trim() === "") continue;
         const value = Number(row[col]);
         if (Number.isFinite(value)) return value;
       }}
@@ -3282,47 +3368,48 @@ def build_d3_html_report(
     }}
 
     function extractTreeScore(record) {{
-      const direct = Number(record.score);
+      const direct = String(record.score ?? "").trim() ? Number(record.score) : NaN;
       if (Number.isFinite(direct)) return direct;
       const details = String(record.details || "");
-      const match = details.match(/(?:Kop|kop|score|kara)\\s*=\\s*(-?\\d+(?:[.,]\\d+)?)/);
+      const match = details.match(/(?:STO|Kop|kop|score|kara)\\s*=\\s*(-?\\d+(?:[.,]\\d+)?)/);
       return match ? Number(match[1].replace(",", ".")) : null;
     }}
 
     function makeAlgorithmTreeRecords() {{
-      if (treeAlgorithm === "Dane z pliku") return solutionTreeData;
+      if (!timePair || treeAlgorithm === "Dane z pliku") return solutionTreeData;
       const jobCandidates = ["sto_job_id", "job_id", "zlecenie", "id"];
       const jobCol = jobCandidates.find(col => columns.includes(col));
       const rows = data.map((row, index) => ({{
         id: String(row[jobCol] ?? index + 1),
-        time: treeNumber(row, ["czas_produkcji_h", "czas_obrobki", "time", "processing_time", xKey]),
-        due: treeNumber(row, ["termin_h", "wymagany_termin", "due", "due_date", yKey]),
-        raw: row,
-      }})).filter(row => Number.isFinite(row.time) && Number.isFinite(row.due)).slice(0, 12);
-      if (!rows.length) return solutionTreeData;
+        time: treeNumber(row, [timePair[0]]),
+        due: treeNumber(row, [timePair[1]]),
+      }}));
+      if (!rows.length || rows.some(r => !Number.isFinite(r.time) || r.time <= 0 || !Number.isFinite(r.due))) return solutionTreeData;
 
       let ordered = [...rows];
       if (treeAlgorithm.startsWith("EDD")) ordered.sort((a, b) => a.due - b.due || a.time - b.time);
       else if (treeAlgorithm.startsWith("SPT")) ordered.sort((a, b) => a.time - b.time || a.due - b.due);
       else if (treeAlgorithm.startsWith("LPT")) ordered.sort((a, b) => b.time - a.time || a.due - b.due);
-      else if (treeAlgorithm.startsWith("Min Kop")) {{
+      else if (treeAlgorithm.startsWith("Min p")) {{
         let remaining = [...ordered];
         let left = d3.sum(remaining, d => d.time);
         ordered = [];
         while (remaining.length) {{
-          remaining.sort((a, b) => Math.max(0, left - a.due) - Math.max(0, left - b.due) || a.due - b.due);
+          remaining.sort((a, b) => (left - a.due) - (left - b.due));
           const picked = remaining.shift();
           ordered.push(picked);
           left -= picked.time;
         }}
       }}
 
+      // EDD, SPT and LPT give production order. Min p already assigns the last slot first.
+      if (!treeAlgorithm.startsWith("Min p")) ordered.reverse();
       const total = d3.sum(ordered, d => d.time);
       const records = [{{
         id: "B1",
         parent: "",
         label: "B1",
-        details: `Start; algorytm=${{treeAlgorithm}}; S0=${{total.toFixed(2)}}`,
+        details: `Od końca; metoda=${{treeAlgorithm}}; S0=${{total.toFixed(2)}}`,
         edge_label: "",
         level: "0",
         score: "0",
@@ -3331,7 +3418,7 @@ def build_d3_html_report(
       }}];
       let remainingTime = total;
       let kop = 0;
-      ordered.slice(0, 24).forEach((row, index) => {{
+      ordered.forEach((row, index) => {{
         const penalty = Math.max(0, remainingTime - row.due);
         const nextKop = kop + penalty;
         const nodeId = `B${{index + 2}}`;
@@ -3339,8 +3426,8 @@ def build_d3_html_report(
           id: nodeId,
           parent: index === 0 ? "B1" : `B${{index + 1}}`,
           label: nodeId,
-          details: `job=${{row.id}}; S'=${{(remainingTime - row.time).toFixed(2)}}; Kop=${{nextKop.toFixed(2)}}; p=${{penalty.toFixed(2)}}; t=${{row.time.toFixed(2)}}; d=${{row.due.toFixed(2)}}`,
-          edge_label: `z${{row.id}}`,
+          details: `C=${{remainingTime.toFixed(2)}}, d=${{row.due.toFixed(2)}}; p=${{(remainingTime - row.due).toFixed(2)}}, op=${{penalty.toFixed(2)}}; S'=${{(remainingTime - row.time).toFixed(2)}}, STO=${{nextKop.toFixed(2)}}`,
+          edge_label: /^z/i.test(row.id) ? row.id : `z${{row.id}}`,
           level: String(index + 1),
           score: String(nextKop),
           status: penalty === 0 ? "recovered" : "",
@@ -3403,10 +3490,10 @@ def build_d3_html_report(
     function treeNodeState(d, bestNodes) {{
       const id = d.data.id;
       const status = String(d.data.status || "").toLowerCase();
-      if (bestNodes.has(id) || String(d.data.is_best || "") === "1") return "best";
+      if (bestNodes.has(id) || status === "best" || ["1","1.0","true","tak"].includes(String(d.data.is_best || "").toLowerCase())) return "best";
       if (status.includes("yellow") || status.includes("zol") || status.includes("pokon") || status.includes("visited") || status.includes("checked") || status.includes("recover") || status.includes("return")) return "recovered";
-      if (status.includes("red") || status.includes("odrzu") || status.includes("reject") || status.includes("discard") || status.includes("pruned") || status.includes("failed")) return "rejected";
-      return "rejected";
+      if (status === "red" || status.includes("odrzu") || status.includes("reject") || status.includes("discard") || status.includes("pruned") || status.includes("failed")) return "rejected";
+      return "neutral";
     }}
 
     function drawSolutionTree() {{
@@ -3440,7 +3527,11 @@ def build_d3_html_report(
       links.forEach(d => childCount.set(d.parent, (childCount.get(d.parent) || 0) + 1));
       const summary = treeSummary(treeRecords);
       const statsEl = document.getElementById("tree-stats");
-      if (statsEl) statsEl.textContent = `Statystyki drzewa: korzenie ${{summary.roots}}, liscie ${{summary.leaves}}, wezly ${{summary.nodes}}, zielone ${{summary.best}}, zolte ${{summary.recovered}}, czerwone ${{summary.rejected}}`;
+      const stats = [`Korzenie: ${{summary.roots}}`, `Liście: ${{summary.leaves}}`, `Węzły: ${{summary.nodes}}`];
+      if (summary.best) stats.push(`Zielone: ${{summary.best}}`);
+      if (summary.recovered) stats.push(`Żółte: ${{summary.recovered}}`);
+      if (summary.rejected) stats.push(`Czerwone: ${{summary.rejected}}`);
+      if (statsEl) statsEl.textContent = stats.join(" · ");
 
       const stratified = d3.stratify()
         .id(d => d.id)
@@ -3486,7 +3577,7 @@ def build_d3_html_report(
         .attr("fill", "#111111")
         .attr("font-size", 15)
         .attr("font-weight", 700)
-        .text(`Korzenie: ${{summary.roots}} | Liscie: ${{summary.leaves}} | Wezly: ${{summary.nodes}} | Zielone: ${{summary.best}} | Zolte: ${{summary.recovered}} | Czerwone: ${{summary.rejected}}`);
+        .text(stats.join(" · "));
       treeZoomBehavior = d3.zoom()
         .scaleExtent([0.18, 4])
         .on("zoom", (event) => {{

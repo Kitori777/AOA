@@ -103,6 +103,9 @@ docs/alice_sources/*.html
 # Published supplements for the offline AOA package
 !/output/prezentacje-aoa/
 /output/prezentacje-aoa/*
+!/output/prezentacje-aoa/MOST/
+/output/prezentacje-aoa/MOST/*
+!/output/prezentacje-aoa/MOST/Podrozdzial_MOST.pdf
 !/output/prezentacje-aoa/Analizy_uzupelniajace/
 /output/prezentacje-aoa/Analizy_uzupelniajace/*
 !/output/prezentacje-aoa/Analizy_uzupelniajace/AOA_Analizy_uzupelniajace.html

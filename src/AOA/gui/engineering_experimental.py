@@ -15,14 +15,8 @@ import customtkinter as ctk
 
 from AOA.core.engineering_components import component_queue_state
 from AOA.core.esm_costs import OBJECTIVES, job_penalty, objective_value
-from AOA.core.esm_project import (
-    build_mopt_solution_tree,
-    build_most_solution_tree,
-    esm_tree_counts,
-    load_esm_jobs,
-)
+from AOA.core.esm_project import esm_tree_counts, load_esm_jobs
 from AOA.core.flowshop import flowshop_key
-from AOA.gui.article_tree import build_article_tree_figure
 from AOA.gui.engineering_charts import build_esm_gantt_grid_figure
 from AOA.gui.engineering_exports import (
     METHOD_LABELS,
@@ -250,12 +244,20 @@ class ExperimentalEngineering:
         self.watch(window, self.context.get() + " · " + METHOD_LABELS[result["method"]])
         options = ctk.CTkFrame(window, fg_color="transparent")
         options.pack(fill="x", padx=12, pady=4)
-        note = ctk.StringVar(value="Kliknij blok B lub etykietę Z, aby sprawdzić obliczenia.")
+        note = ctk.StringVar()
         ctk.CTkLabel(options, textvariable=note, justify="left", wraplength=940).pack(
             side="left", padx=6
         )
-        by_id = {node.node_id: node for node in nodes}
-        branches = {(node.parent_id, node.edge_label): node for node in nodes if node.parent_id}
+        by_id = {}
+        branches = {}
+
+        def update_nodes(active):
+            nonlocal by_id, branches
+            by_id = {n.node_id: n for n in active}
+            branches = {(n.parent_id, n.edge_label): n for n in active if n.parent_id}
+            note.set("Kliknij blok lub etykietę zlecenia, aby sprawdzić obliczenia.")
+
+        update_nodes(nodes)
         counts = esm_tree_counts(result)
         best = counts.get("pierwszy_blok_z_wynikiem")
 
@@ -318,6 +320,7 @@ class ExperimentalEngineering:
                     return
 
         plot.bind("<ButtonRelease-1>", inspect, add="+")
+        return update_nodes
 
     def select_job(self, table):
         if self.enabled.get() and table.selection():
@@ -477,7 +480,7 @@ class ExperimentalEngineering:
             ("operations", "Operacje CSV"),
             ("components", "Komponenty CSV"),
             ("gantt", "Gantty PNG i SVG"),
-            ("tree", "Drzewa MOpt i MOST PNG oraz SVG"),
+            ("tree", "Drzewa i ścieżki planów PNG oraz SVG"),
         ):
             choices[key] = ctk.BooleanVar(value=True)
             ctk.CTkCheckBox(window, text=label, variable=choices[key]).pack(
@@ -527,23 +530,8 @@ class ExperimentalEngineering:
                         results[i : i + 4], context_results=results
                     )
             if "tree" in choices:
-                for result in results:
-                    solution = result.get("flowshop_solution")
-                    if solution is None:
-                        continue
-                    most = result["method"] == "MOST"
-                    nodes = (
-                        build_most_solution_tree(solution)
-                        if most
-                        else build_mopt_solution_tree(
-                            list(solution.source_jobs),
-                            n_machines=result["machine_count"],
-                            solution=solution,
-                        )
-                    )
-                    figures[f"drzewo_{result['method'].lower()}"] = build_article_tree_figure(
-                        nodes, method="MOST" if most else "MOpt"
-                    )
+                for view in self.page.current_trees:
+                    figures[view.export_name] = view.render()
             for name, figure in figures.items():
                 for extension in ("png", "svg"):
                     figure.savefig(stage / f"{name}.{extension}", dpi=120)

@@ -1,3 +1,7 @@
+import json
+import shutil
+import subprocess
+
 import pandas as pd
 import pytest
 from matplotlib.figure import Figure
@@ -420,3 +424,76 @@ def test_solution_tree_html_defaults_to_readable_full_tree_mode():
     assert 'id="ctl-tree-zoom-in"' in html
     assert "treeZoomBehavior = d3.zoom()" in html
     assert 'svg.on(".zoom", null)' in html
+
+
+def test_exported_plan_tree_uses_final_operations_and_no_unscheduled_jobs():
+    frame = pd.DataFrame(
+        dict(
+            metoda=["MT"] * 5,
+            status_optimum=["partial"] * 5,
+            zlecenie=["Z2", "Z1", "Z2", "Z1", "Z3"],
+            zaplanowane=["tak"] * 4 + ["nie"],
+            maszyna=[1, 1, 2, 2, None],
+            koniec_min=["7", "3", "12", "8", ""],
+        )
+    )
+    records = _solution_tree_records(frame)
+    assert [r["label"] for r in records[1:]] == ["Z1", "Z2"]
+    assert solution_tree_summary(frame)["rejected"] == 0
+    trace = pd.DataFrame({"tree_json": ['[{"id":0,"score":0,"chosen":true},{"id":1,"parent":0}]']})
+    a, b = _solution_tree_records(trace)
+    assert a["score"] == "0" and b["parent"] == "0"
+    assert solution_tree_summary(trace)["best"] == 1
+
+
+def test_single_machine_sample_compares_only_complete_backward_paths():
+    df = pd.DataFrame(
+        {
+            "zlecenie": ["Z1", "Z2", "Z3", "Z4", "Z5"],
+            "czas_obrobki_min": [6, 4, 5, 1, 1],
+            "termin_min": [6, 9, 16, 17, 18],
+        }
+    )
+    records = _solution_tree_records(df, max_nodes=8)
+    path = [r for r in records if r["is_best"] == "1"]
+    assert [r["edge_label"] for r in path] == ["", "Z5", "Z4", "Z3", "Z2", "Z1"]
+    assert float(path[-1]["score"]) == 1
+    assert "p=-1.00" in path[1]["details"] and "op=0.00" in path[1]["details"]
+    assert "Próba" in path[0]["details"]
+    assert "const timePair = null" in build_d3_html_report(
+        df.assign(produkt_id="P"), chart_type="SolutionTree"
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="JavaScript runtime unavailable")
+def test_html_single_machine_accounting_runs_from_last_slot():
+    frame = pd.DataFrame(
+        {"zlecenie": ["Z1", "Z2", "Z3"], "czas_obrobki_min": [6, 4, 5], "termin_min": [6, 9, 16]}
+    )
+    html = build_d3_html_report(frame, chart_type="SolutionTree")
+    # Execute the report's actual scheduling functions without a browser or external libraries.
+    js = (
+        "const data = " + frame.to_json(orient="records") + ";"
+        "const columns = Object.keys(data[0]); const solutionTreeData = [];"
+        "const d3 = {sum:(rows, fn)=>rows.reduce((s,row)=>s+fn(row),0)};"
+        + html[html.index("const timePair =") : html.index("const chartOptions =")]
+        + html[html.index("function treeNumber(") : html.index("function visibleTreeRecords(")]
+        + """
+        let treeAlgorithm;
+        const results = {};
+        for (treeAlgorithm of treeAlgorithms.slice(1)) {
+            const rows = makeAlgorithmTreeRecords();
+            results[treeAlgorithm.split(" ")[0]] = [
+                rows.slice(1).map(row => row.edge_label), Number(rows.at(-1).score)
+            ];
+        }
+        console.log(JSON.stringify(results));
+        """
+    )
+    result = subprocess.run(["node"], input=js, encoding="utf-8", capture_output=True, check=True)
+    assert json.loads(result.stdout) == {
+        "EDD": [["Z3", "Z2", "Z1"], 1],
+        "SPT": [["Z1", "Z3", "Z2"], 9],
+        "LPT": [["Z2", "Z3", "Z1"], 6],
+        "Min": [["Z3", "Z2", "Z1"], 1],
+    }
