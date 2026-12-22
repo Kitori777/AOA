@@ -28,7 +28,7 @@ zewnętrznej usługi do podstawowej pracy.
   Wszystkie panele mają wspólną skalę czasu i kolory zleceń.
   **Wszystkie drzewa i porównanie** pozwala zestawić do czterech widoków.
   [Instrukcja MOST](docs/flowshop.md#jak-czytać-drzewo-most) opisuje pierwszy
-  wybór, najlepszy plan i dodatkowy widok z blokami O.
+  wybór, równorzędne plany optymalne i widok z obliczeniami odcięć.
   Drzewo przesuwa się przez przytrzymanie lewego przycisku myszy i przeciągnięcie.
   Nawigacja przesuwa gotowy obraz; nie przerysowuje całego drzewa przy ruchu myszy.
   Ustawienia rozdzielają produkcję, cel i algorytmy. Opcje „Opóźnienia”,

@@ -34,7 +34,8 @@ FORMULAS = {
     "bound": (
         "Dolna granica LB określa najmniejszą wartość celu, jaką gałąź może jeszcze osiągnąć. "
         "Jeśli LB > U, gdzie U to najlepszy dotychczas wynik pełnego planu, gałąź można odciąć. "
-        "W MOST przy LB = U odcięcie może też wynikać z braku poprawy kryteriów dodatkowych. "
+        "Na jednej maszynie MOST zachowuje blok B także przy równości sumy częściowej i U. "
+        "Na wielu maszynach przy LB = U MOST może odłożyć sprawdzenie remisu, jeżeli nie obniży on odpadu ani czasu zakończenia. "
         "Priorytet q określa kolejność sprawdzania gałęzi, podczas gdy LB służy do odcięć."
     ),
     "waste": (

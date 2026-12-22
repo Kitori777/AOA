@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise, permutations
-from math import isclose, isfinite
+from math import isfinite
 from time import perf_counter
 
 from AOA.core.esm_costs import DelayPenalty, job_penalty, objective_value
 from AOA.core.flowshop import (
+    ESM_TREE_VIEW_LIMIT,
     FlowShopResult,
     changeover_factor,
     evaluate_flowshop,
@@ -177,19 +179,22 @@ def solve_most(
     best_order = path
     prefixes_of_seed = set(seed_trace)
     initial_path = path
-    by_id = {job.job_id: i for i, job in enumerate(jobs)}
-    seeds = [flowshop_order(jobs, method, n_machines) for method in ("MT", "MO", "MZO")]
-    if not fixed_waste:
-        seeds.append(
-            sorted(jobs, key=lambda job: (job.material, job.shape, job.deadline, job.job_id))
-        )
-    for order in seeds:
-        candidate = tuple(by_id[job.job_id] for job in reversed(order))
-        key = score_order(candidate)
-        if key < best_key:
-            if key[0] < best_key[0]:
-                best_found_s = perf_counter() - started
-            best_key, best_order = key, candidate
+    # On one machine the first MOST plan sets the limit. A different method's
+    # solution would close branches before MOST reaches its own better leaf.
+    if n_machines > 1:
+        by_id = {job.job_id: i for i, job in enumerate(jobs)}
+        seeds = [flowshop_order(jobs, method, n_machines) for method in ("MT", "MO", "MZO")]
+        if not fixed_waste:
+            seeds.append(
+                sorted(jobs, key=lambda job: (job.material, job.shape, job.deadline, job.job_id))
+            )
+        for order in seeds:
+            candidate = tuple(by_id[job.job_id] for job in reversed(order))
+            key = score_order(candidate)
+            if key < best_key:
+                if key[0] < best_key[0]:
+                    best_found_s = perf_counter() - started
+                best_key, best_order = key, candidate
     if n_machines >= 3 and len(jobs) >= 6:
         # A stronger incumbent matters when several stages can delay a
         # promising tail. Try relocating jobs before proving the result.
@@ -272,24 +277,45 @@ def solve_most(
                 costs[j] = min(costs[j], transitions[i][j], transitions[j][i])
         return total
 
+    # Branches which can tie but cannot improve the chosen schedule are
+    # explored after the proof, within the remaining display and search budgets.
+    deferred: deque[tuple[tuple[int, ...], tuple[int, ...], float, float]] = deque()
+    trace_limit = 500
+    collecting_ties = False
+    ties_truncated = False
+
+    def cut(state: dict, index: int, partial: float, bound: float) -> None:
+        state["cuts"][index] = (bound, best_key[0])
+        if round(partial, 9) <= best_key[0]:
+            state["choice_cuts"].add(index)
+        result.pruned += 1
+
     def visit(path: tuple[int, ...], remaining: tuple[int, ...], accumulated: float) -> None:
-        nonlocal best_key, best_path, best_found_s, best_found_states
-        if result.visited >= max_states:
+        nonlocal best_key, best_path, best_found_s, best_found_states, ties_truncated
+        state_limit = result.visited >= max_states
+        time_limit = perf_counter() - started >= time_limit_s
+        if collecting_ties and (
+            len(result.trace) >= ESM_TREE_VIEW_LIMIT or state_limit or time_limit
+        ):
+            ties_truncated = True
+            return
+        if state_limit:
             result.stop_reason = "limit stanów"
             return
-        if perf_counter() - started >= time_limit_s:
+        if time_limit:
             result.stop_reason = "limit czasu"
             return
         result.visited += 1
         state = block(remaining, accumulated)
         # A sibling may improve the incumbent before this block is revisited.
         state["entry_limit"] = best_key[0]
-        if len(result.trace) < 500:
+        if len(result.trace) < trace_limit:
             result.trace[path] = state
         rows = state["candidates"]
         if len(rows) == 1:
             result.leaves += 1
             key = score_order((*path, rows[0].index))
+            state["score"] = key[0]
             if key < best_key:
                 if key[0] < best_key[0]:
                     best_found_s = perf_counter() - started
@@ -297,6 +323,7 @@ def solve_most(
                 best_key, best_path = key, path
                 result.improvements += 1
             return
+        interchangeable = n_machines == 1 and fixed_waste and all(r.tardiness == 0 for r in rows)
         for row in rows:
             next_score = accumulated + row.charge
             child = (*path, row.index)
@@ -308,14 +335,16 @@ def solve_most(
                     bound, end_bound = suffix_bound((*child, rest[0]), ())
                 else:
                     bound, end_bound = suffix_bound(child, rest)
-            elif path and bound <= threshold:
-                # The last unplaced job completes at the end of the remaining
-                # prefix, whoever takes that position.
-                prefix_time = sum(durations[i] for i in rest)
-                bound += min(penalties[i].charge(prefix_time, jobs[i].deadline) for i in rest)
-            higher = bound > threshold and not isclose(bound, threshold, abs_tol=1e-9)
+            # On one machine compare only the charge of this decision.
+            # The next job's penalty belongs in the child block.
+            higher = round(bound, 9) > threshold
             tie = False
-            if round(bound, 9) == threshold and child not in prefixes_of_seed:
+            if (
+                not collecting_ties
+                and n_machines > 1
+                and round(bound, 9) == threshold
+                and child not in prefixes_of_seed
+            ):
                 waste = base_waste
                 if not fixed_waste:
                     waste += prefix_waste_bound(rest)
@@ -324,20 +353,27 @@ def solve_most(
                 tie = (round(waste, 9), round(end_bound, 9)) >= best_key[1:]
             # The first MOST descent was already evaluated before trying MT/MO/MZO.
             # A better external incumbent must not turn its edges into cuts.
-            if child not in seed_trace and (higher or tie):
-                state["cuts"][row.index] = (bound, threshold)
-                partial = round(next_score, 9)
-                if partial <= state["entry_limit"] and (
-                    partial > threshold or round(bound, 9) > partial
-                ):
-                    state["choice_cuts"].add(row.index)
-                result.pruned += 1
+            if child not in seed_trace and higher:
+                cut(state, row.index, next_score, bound)
+                continue
+            if not collecting_ties and (tie or (interchangeable and row != rows[0])):
+                if path in result.trace:
+                    deferred.append((child, rest, next_score, bound))
+                else:
+                    ties_truncated = True
                 continue
             visit(child, rest, next_score)
-            if result.stop_reason:
+            if result.stop_reason or (collecting_ties and ties_truncated):
                 break
 
     visit((), all_jobs, 0.0)
+    collecting_ties = True
+    while deferred and not result.stop_reason:
+        child, rest, partial, bound = deferred.popleft()
+        if round(bound, 9) > best_key[0]:
+            cut(result.trace[child[:-1]], child[-1], partial, bound)
+        elif not ties_truncated:
+            visit(child, rest, partial)
     remaining = all_jobs
     accumulated = 0.0
     for depth in range(len(best_path) + 1):
@@ -368,6 +404,7 @@ def solve_most(
         "search_states": result.visited,
         "search_pruned": result.pruned,
         "search_improvements": result.improvements,
+        "ties_truncated": ties_truncated,
         "first_plan_s": first_plan_s,
         "best_found_s": best_found_s,
         "best_found_states": best_found_states,

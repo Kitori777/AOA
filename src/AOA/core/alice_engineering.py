@@ -221,7 +221,7 @@ def _block_answer(result: dict, block: str, order: str | None) -> str | None:
             (node for node in nodes if node.parent_id == block and node.edge_label == order), None
         )
         if destination:
-            return f"{result['method']} · {block} → {order}\n{destination.details}"
+            return f"{result['method']} · {block} → {order} → {destination.node_id}\n{destination.details}"
         if order not in source.cut_orders:
             return f"{result['method']} · {block} nie pokazuje gałęzi {order}."
         lines = (
@@ -421,7 +421,9 @@ def engineering_answer(
     if most or mopt or _topic(prompt, "drzewo|blok|odciecie|stawka|sto"):
         return EngineeringAnswer(
             "MOpt i MOST szukają harmonogramu dla aktywnego kryterium. W MOST przy koszcie p to stawka × opóźnienie ponad tolerancję, a q = p + zapas czasu. "
-            "Wartość q ustala kolejność sprawdzania gałęzi. Odcięcia wynikają z dolnej granicy kosztu. Bloki B obejmują korzeń i stany pośrednie. Liść z pełnym planem pokazuje całą kolejność."
+            "Wartość q ustala kolejność sprawdzania gałęzi. Odcięcia wynikają z dolnej granicy wartości celu. "
+            "Na jednej maszynie MOST tworzy blok B, jeśli suma częściowa po wyborze zlecenia nie przekracza bieżącego wyniku. "
+            "Równość pozwala znaleźć inny plan o tym samym koszcie lub STO."
         )
     return EngineeringAnswer(
         "W trybie inżynierskim pomogę Ci przygotować CSV, wyjaśnić ustawienia, odczytać bieżący ranking albo rozłożyć obliczenia w bloku MOpt lub MOST. "

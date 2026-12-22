@@ -4,7 +4,13 @@ from matplotlib.path import Path as PlotPath
 
 from AOA.core.esm_project import ESM_SCENARIO_LABELS, evaluate_esm_methods, load_esm_jobs
 from AOA.gui.article_tree import tree_branch_views, tree_legend
-from AOA.gui.engineering_trees import CUT_TREE, SOLUTION_TREE, most_tree_modes, tree_views
+from AOA.gui.engineering_trees import (
+    CUT_DETAILS,
+    CUT_TREE,
+    SOLUTION_TREE,
+    most_tree_modes,
+    tree_views,
+)
 
 
 def test_art3_trees_share_example_and_keep_first_and_best_separate():
@@ -13,18 +19,16 @@ def test_art3_trees_share_example_and_keep_first_and_best_separate():
     results = evaluate_esm_methods(load_esm_jobs(source), ["MOST", "MOPT"], objective="cost")
     by_method = {r["method"]: tree_views(r, example) for r in results}
     full, detailed, first, best = by_method["MOST"]
-    assert full.variant == SOLUTION_TREE and detailed.variant == CUT_TREE
+    assert full.variant == SOLUTION_TREE and detailed.variant == CUT_DETAILS
     assert full.order == detailed.order and full.metric == detailed.metric
     assert full.export_name != detailed.export_name
     assert [(n.node_id, n.parent_id, n.edge_label) for n in detailed.nodes if not n.cut_reason] == [
         (n.node_id, n.parent_id, n.edge_label) for n in full.nodes
     ]
-    expanded = {(n.parent_id, n.edge_label) for n in detailed.nodes if n.cut_reason}
-    assert expanded == {("B2", "Z2"), ("B2", "Z3"), ("B8", "Z5")}
-    inline = {(n.node_id, label) for n in detailed.nodes for label in n.cut_orders}
-    assert not expanded & inline
-    assert expanded | inline == {(n.node_id, label) for n in full.nodes for label in n.cut_orders}
-    assert any(n.node_id.startswith("O") and "LB=" in n.details for n in detailed.nodes)
+    assert len(detailed.nodes) == 13 and not any(n.cut_reason for n in detailed.nodes)
+    assert detailed.nodes[1].cut_orders == ("Z1",)
+    assert detailed.nodes[9].cut_orders == ("Z2", "Z3", "Z1")
+    assert "Z4 ×  150+30=180 > 160" in detailed.nodes[8].details
     assert full.metric == best.metric == "Koszt 160 j.p."
     assert first.metric == "Koszt 170 j.p."
     assert first.order == "Z1 → Z3 → Z2 → Z4 → Z5"
@@ -52,7 +56,7 @@ def test_art3_trees_share_example_and_keep_first_and_best_separate():
     assert all(not (p.get_gid() or "").startswith("tree-block-O") for p in branch.axes[0].patches)
 
 
-def test_most_modes_are_linked_to_their_run_and_render_real_cut_blocks():
+def test_most_modes_are_linked_to_their_run_and_render_current_limits():
     source = next(Path("data/esm/article").rglob("*W2_koszt_300_zamiast_330.csv"))
     jobs = load_esm_jobs(source)
     result = evaluate_esm_methods(jobs, ["MOST"], objective="cost")[0]
@@ -61,45 +65,28 @@ def test_most_modes_are_linked_to_their_run_and_render_real_cut_blocks():
     history = [older, latest]
     for selected in older[:2]:
         modes = most_tree_modes(selected, history)
-        assert list(modes) == [SOLUTION_TREE, CUT_TREE]
+        assert list(modes) == [SOLUTION_TREE, CUT_DETAILS]
         assert modes[SOLUTION_TREE] is older[0]
-        assert modes[CUT_TREE] is older[1]
+        assert modes[CUT_DETAILS] is older[1]
     assert not most_tree_modes(older[2], history)
     detailed = older[1]
     figure = detailed.render()
     figure.canvas.draw()
     ids = {p.get_gid() for p in figure.axes[0].patches}
-    assert {key for key in ids if key and key.startswith("tree-block-O")} == {
-        "tree-block-O1",
-        "tree-block-O2",
-        "tree-block-O3",
-        "tree-block-O4",
-        "tree-block-O5",
-    }
-    assert {(n.parent_id, n.edge_label) for n in detailed.nodes if n.cut_reason} == {
-        ("B1", "Z5"),
-        ("B2", "Z3"),
-        ("B2", "Z5"),
-        ("B7", "Z1"),
-        ("B9", "Z2"),
-    }
-    for node in detailed.nodes:
-        if node.cut_reason and (node.parent_id, node.edge_label) in {
-            ("B1", "Z5"),
-            ("B2", "Z3"),
-            ("B7", "Z1"),
-        }:
-            assert "320 ≤ 350" in node.details and "320>300" in node.details
+    assert not any(key and key.startswith("tree-block-O") for key in ids)
+    assert {"tree-arrow-B2-B9", "tree-arrow-B10-B11"} <= ids
+    assert "Z5 ×  0+320=320 > 300" in detailed.nodes[0].details
+    assert "Z3 ×  140+180=320 > 300" in detailed.nodes[1].details
     assert detailed.nodes[2].cut_orders == ("Z4", "Z3")
     labels = [text for text, _ in tree_legend(figure)]
     assert not any("MT" in text for text in labels)
-    assert any("Opcja" in text for text in labels)
+    assert not any("Opcja" in text for text in labels)
     assert not any("Opcja" in text for text, _ in tree_legend(older[0].render()))
     formulas = {t.get_text() for t in figure.axes[0].texts}
     assert "z₄ ×  270+120=390 > 350" in formulas
     assert "z₃ ×  270+140=410 > 350" in formulas
     assert detailed.nodes[5].cut_orders == ("Z1", "Z3")
-    assert detailed.nodes[6].cut_orders == ()
+    assert detailed.nodes[6].cut_orders == ("Z1",)
     assert older[0].nodes[6].cut_orders == ("Z1",)
     for view in older[:2]:
         axis = view.render().axes[0]
@@ -120,10 +107,42 @@ def test_most_modes_are_linked_to_their_run_and_render_real_cut_blocks():
         assert "q=40 (bez opóźnienia)  → B8" in choices["tree-choice-B7"]
         assert any("p(z₁)=50−30=20, r=10, q=30" in t.get_text() for t in axis.texts)
         assert view.nodes[7].score == 300
-    assert CUT_TREE in figure.axes[0].get_title().replace("\n", " ")
+    assert CUT_DETAILS in figure.axes[0].get_title().replace("\n", " ")
     assert len({v.export_name for v in older}) == len(older)
     single = evaluate_esm_methods(jobs[:1], ["MOST"])[0]
-    assert CUT_TREE not in {v.variant for v in tree_views(single, "Z1")}
+    assert not {CUT_TREE, CUT_DETAILS} & {v.variant for v in tree_views(single, "Z1")}
+
+
+def test_most_real_cut_blocks_require_an_extra_machine_bound():
+    jobs = load_esm_jobs("data/esm/two_stage/07_line_m3/07_line_m3.csv")
+    result = evaluate_esm_methods(jobs, ["MOST"], n_machines=3, objective="cost")[0]
+    views = tree_views(result, "M3")
+    full, detailed = views[:2]
+    assert most_tree_modes(full, [views])[CUT_TREE] is detailed
+    expanded = {(n.parent_id, n.edge_label) for n in detailed.nodes if n.cut_reason}
+    assert expanded == {("B8", "Z4"), ("B12", "Z3"), ("B13", "Z1")}
+    inline = {(n.node_id, label) for n in detailed.nodes for label in n.cut_orders}
+    assert not expanded & inline
+    assert expanded | inline == {(n.node_id, label) for n in full.nodes for label in n.cut_orders}
+    assert any("Opcja" in text for text, _ in tree_legend(detailed.render()))
+
+
+def test_most_renders_both_dylewski_optima_and_keeps_the_selected_schedule_separate():
+    jobs = load_esm_jobs("data/esm/article/dylewski/Dylewski_1M_Przyklad_1.csv")
+    result = evaluate_esm_methods(jobs, ["MOST"])[0]
+    full, detailed, first, best = tree_views(result, "Przykład 1")
+    assert [n.node_id for n in best.nodes] == ["B1", "B2", "B4"]
+    assert first.metric == "STO 12 min"
+    for view in (full, detailed):
+        assert "Widoczne plany optymalne: 2" in view.note
+        figure = view.render()
+        axis = figure.axes[0]
+        ids = {p.get_gid(): p for p in axis.patches}
+        assert ids["tree-arrow-B5-B6"].get_edgecolor() == ids["tree-arrow-B2-B4"].get_edgecolor()
+        assert (
+            sum((t.get_gid() or "").startswith("tree-optimal-choice-B1-") for t in axis.texts) == 2
+        )
+        assert any("Plany optymalne" in text for text, _ in tree_legend(figure))
 
 
 def test_direct_rejections_do_not_create_empty_or_duplicate_cut_mode():
@@ -136,7 +155,8 @@ def test_direct_rejections_do_not_create_empty_or_duplicate_cut_mode():
 
 def test_legend_follows_actual_mt_color_when_isolating_a_branch():
     result = evaluate_esm_methods(load_esm_jobs("data/esm/esm_jobs.csv"), ["MOST"])[0]
-    full, first, best = tree_views(result, "START")
+    full, details, first, best = tree_views(result, "START")
+    assert details.variant == CUT_DETAILS
 
     def shows_mt(figure):
         return any("MT" in text for text, _ in tree_legend(figure))

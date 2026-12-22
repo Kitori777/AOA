@@ -59,7 +59,13 @@ from AOA.gui.engineering_exports import (
     write_csv,
 )
 from AOA.gui.engineering_settings import EngineeringSettingsPanel
-from AOA.gui.engineering_trees import CUT_TREE, SOLUTION_TREE, TreeView, most_tree_modes, tree_views
+from AOA.gui.engineering_trees import (
+    SOLUTION_TREE,
+    TREE_MODES,
+    TreeView,
+    most_tree_modes,
+    tree_views,
+)
 from AOA.gui.gantt_window import GanttComparisonWindow
 from AOA.gui.theme import COLORS
 from AOA.gui.tree_browser import TreeBrowser
@@ -1379,7 +1385,7 @@ class EngineeringModePage(ctk.CTkFrame):
                 if (
                     single
                     and self.experimental.enabled.get()
-                    and view.variant in (SOLUTION_TREE, CUT_TREE)
+                    and view.variant in TREE_MODES
                     and any(view is v for v in self.current_trees)
                 ):
                     result = next((r for r in self.results if r["method"] == view.method), None)

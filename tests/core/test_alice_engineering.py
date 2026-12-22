@@ -14,7 +14,10 @@ def test_alice_explains_current_art3_comparison():
     assert "MOpt · 300 j.p." in answer.text
     assert answer.text.count("Pierwszy blok z najlepszym wynikiem: B8.") == 2
     cut = engineering_answer("Dlaczego w MOST B1 odcięto Z5?", active=True, context=context)
-    assert "320>300" in cut.text
+    assert "Z5 ×  0+320=320 > 300" in cut.text
+    branch = engineering_answer("Dlaczego w MOST B2 odcięto Z5?", active=True, context=context)
+    assert "B2 → Z5 → B9" in branch.text
+    assert "Kop=140+160=300" in branch.text
 
 
 def test_alice_distinguishes_csv_guidance_from_action_and_stays_local(monkeypatch):

@@ -1,0 +1,120 @@
+﻿Przykład w aplikacji;Maszyny;Kryterium;Wynik porównania z 808dd9d;B przed;B po;O przed;O po;Plany minimalne przed;Plany minimalne po;Plany minimalne z pełnego przeglądu;Minimum przed i po;Jednostka;Zlecenia w planie;Sprawdzone kolejności;Zablokowane zlecenia;Nazwa pliku
+ART3 | przykład 1, W3 | 1 maszyna | minimum 50 j.p.;1;Koszt;Brakujące plany o tym samym minimum;5;10;0;0;1;4;4;50;j.p.;4;24;;ART3_Przyklad_1_W3_koszt_50.csv
+Co jeśli 4 | kiedy zmienia się lider? | 4 zlecenia, 1 maszyna;1;Koszt;Brakujące plany o tym samym minimum;9;16;3;0;1;2;2;12;j.p.;4;24;;whatif_leaders.csv
+Co jeśli 4 | kiedy zmienia się lider? | 4 zlecenia, 1 maszyna;1;STO;Brakujące plany o tym samym minimum;9;16;3;0;1;2;2;12;min;4;24;;whatif_leaders.csv
+Dwie kolejki 16 | brak X1, dostępne X2 i X3;1;Koszt;Brakujące plany o tym samym minimum;2;3;0;0;1;2;2;0;j.p.;2;2;Z1;16_no_x1.csv
+Dwie kolejki 16 | brak X1, dostępne X2 i X3;1;STO;Brakujące plany o tym samym minimum;2;3;0;0;1;2;2;0;min;2;2;Z1;16_no_x1.csv
+Dylewski | przykład 1 | 3 zlecenia, 1 maszyna;1;Koszt;Brakujące plany o tym samym minimum;6;7;0;0;1;2;2;11;j.p.;3;6;;Dylewski_1M_Przyklad_1.csv
+Dylewski | przykład 1 | 3 zlecenia, 1 maszyna;1;STO;Brakujące plany o tym samym minimum;6;7;0;0;1;2;2;11;min;3;6;;Dylewski_1M_Przyklad_1.csv
+Dylewski | przykład 2 | 3 zlecenia, 1 maszyna;1;Koszt;Brakujące plany o tym samym minimum;5;6;0;0;1;2;2;80;j.p.;3;6;;Dylewski_1M_Przyklad_2.csv
+Dylewski | przykład 2 | 3 zlecenia, 1 maszyna;1;STO;Brakujące plany o tym samym minimum;5;6;0;0;1;2;2;80;min;3;6;;Dylewski_1M_Przyklad_2.csv
+Dylewski | przykład 3 | 3 zlecenia, 1 maszyna;1;Koszt;Brakujące plany o tym samym minimum;6;7;0;0;1;2;2;25;j.p.;3;6;;Dylewski_1M_Przyklad_3.csv
+Dylewski | przykład 3 | 3 zlecenia, 1 maszyna;1;STO;Brakujące plany o tym samym minimum;6;7;0;0;1;2;2;25;min;3;6;;Dylewski_1M_Przyklad_3.csv
+Eksperyment 03 | Koszt czy termin? Pięć minut tolerancji;1;Koszt;Brakujące plany o tym samym minimum;5;7;0;0;1;2;2;19;j.p.;4;24;;grace.csv
+Eksperyment 06 | Remis MOST i MOpt • różne kolejności;1;Koszt;Brakujące plany o tym samym minimum;6;11;2;0;1;4;4;9;j.p.;4;24;;06_remis.csv
+Eksperyment 06 | Remis MOST i MOpt • różne kolejności;1;STO;Brakujące plany o tym samym minimum;6;11;2;0;1;4;4;9;min;4;24;;06_remis.csv
+DYLEWSKI | przykład 3, W2 | 2 maszyny | minimum 183 j.p.;2;Koszt;Brakujące plany o tym samym minimum;13;16;15;5;1;3;3;183;j.p.;8;40320;;DYLEWSKI_Przyklad_3_W2_koszt_183.csv
+DYLEWSKI | przykład 3, W4 | 2 maszyny | minimum 248 j.p.;2;Koszt;Brakujące plany o tym samym minimum;14;17;8;3;1;3;3;248;j.p.;8;40320;;DYLEWSKI_Przyklad_3_W4_koszt_248.csv
+Dwie kolejki 3 | brak jednego komponentu | 5 zleceń, 2 maszyny;2;Koszt;Brakujące plany o tym samym minimum;7;11;1;1;1;4;4;0;j.p.;4;24;Z3;03_missing.csv
+Dwie kolejki 3 | brak jednego komponentu | 5 zleceń, 2 maszyny;2;STO;Brakujące plany o tym samym minimum;7;11;1;1;1;4;4;0;min;4;24;Z3;03_missing.csv
+Eksperyment 12 | Awaria M1 • 5 czy 6 minut naprawy?;2;Koszt;Brakujące plany o tym samym minimum;39;43;33;30;1;3;3;27;j.p.;5;120;;12_minuta_awarii.csv
+Eksperyment 12 | Awaria M1 • 5 czy 6 minut naprawy?;2;STO;Brakujące plany o tym samym minimum;39;43;33;30;1;3;3;27;min;5;120;;12_minuta_awarii.csv
+MPER 2017 | przykład 4 | 2 maszyny | minimum STO 0 min;2;Koszt;Brakujące plany o tym samym minimum;4;11;0;0;1;4;4;0;j.p.;4;24;;esm_paper_04.csv
+MPER 2017 | przykład 4 | 2 maszyny | minimum STO 0 min;2;STO;Brakujące plany o tym samym minimum;4;11;0;0;1;4;4;0;min;4;24;;esm_paper_04.csv
+MPER 2017 | rys. 11, termin Z4=40 min | 2 maszyny | 9 bloków;2;Koszt;Brakujące plany o tym samym minimum;4;9;0;0;1;3;3;0;j.p.;4;24;;mper_2017_rys_11.csv
+MPER 2017 | rys. 11, termin Z4=40 min | 2 maszyny | 9 bloków;2;STO;Brakujące plany o tym samym minimum;4;9;0;0;1;3;3;0;min;4;24;;mper_2017_rys_11.csv
+Eksperyment 08 | MOpt • dwa etapy kontra trzy;3;Koszt;Brakujące plany o tym samym minimum;7;8;4;3;1;2;2;18;j.p.;4;24;;08_trzeci_etap.csv
+Eksperyment 08 | MOpt • dwa etapy kontra trzy;3;STO;Brakujące plany o tym samym minimum;7;8;4;3;1;2;2;18;min;4;24;;08_trzeci_etap.csv
+ART3 | 300 zamiast 330 | przykład 2, W2 | tabela 4 | 1 maszyna;1;Koszt;Zmiana liczby bloków B i O;11;13;5;0;1;1;1;300;j.p.;5;120;;ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv
+ART3 | 300 zamiast 330 | przykład 2, W2 | tabela 4 | 1 maszyna;1;STO;Zmiana liczby bloków B i O;10;13;3;0;1;1;1;160;min;5;120;;ART3_Przyklad_2_W2_koszt_300_zamiast_330.csv
+ART3 | przykład 2, W1 | 1 maszyna | minimum 160 j.p.;1;Koszt;Zmiana liczby bloków B i O;10;13;3;0;1;1;1;160;j.p.;5;120;;ART3_Przyklad_2_W1_koszt_160.csv
+ART3 | przykład 2, W1 | 1 maszyna | minimum 160 j.p.;1;STO;Zmiana liczby bloków B i O;10;13;3;0;1;1;1;160;min;5;120;;ART3_Przyklad_2_W1_koszt_160.csv
+Dylewski | przykład 4 | 4 zlecenia, 1 maszyna;1;Koszt;Zmiana liczby bloków B i O;11;13;3;0;1;1;1;160;j.p.;4;24;;Dylewski_1M_Przyklad_4.csv
+Dylewski | przykład 4 | 4 zlecenia, 1 maszyna;1;STO;Zmiana liczby bloków B i O;11;13;3;0;1;1;1;160;min;4;24;;Dylewski_1M_Przyklad_4.csv
+DYLEWSKI | przykład 3, W1 | 2 maszyny | minimum 154 j.p.;2;Koszt;Zmiana liczby bloków O;14;14;11;4;1;1;1;154;j.p.;8;40320;;DYLEWSKI_Przyklad_3_W1_koszt_154.csv
+DYLEWSKI | przykład 3, W1 | 2 maszyny | minimum 154 j.p.;2;STO;Zmiana liczby bloków O;14;14;11;4;1;1;1;154;min;8;40320;;DYLEWSKI_Przyklad_3_W1_koszt_154.csv
+DYLEWSKI | przykład 3, W2 | 2 maszyny | minimum 183 j.p.;2;STO;Zmiana liczby bloków O;14;14;11;4;1;1;1;154;min;8;40320;;DYLEWSKI_Przyklad_3_W2_koszt_183.csv
+DYLEWSKI | przykład 3, W3 | 2 maszyny | minimum 219 j.p.;2;Koszt;Zmiana liczby bloków O;14;14;11;3;1;1;1;219;j.p.;8;40320;;DYLEWSKI_Przyklad_3_W3_koszt_219.csv
+DYLEWSKI | przykład 3, W3 | 2 maszyny | minimum 219 j.p.;2;STO;Zmiana liczby bloków O;14;14;11;4;1;1;1;154;min;8;40320;;DYLEWSKI_Przyklad_3_W3_koszt_219.csv
+DYLEWSKI | przykład 3, W4 | 2 maszyny | minimum 248 j.p.;2;STO;Zmiana liczby bloków O;14;14;11;4;1;1;1;154;min;8;40320;;DYLEWSKI_Przyklad_3_W4_koszt_248.csv
+Dwie kolejki 6 | MOST, oczekiwanie na M2 | 4 zlecenia, 2 maszyny;2;Koszt;Zmiana liczby bloków O;11;11;3;2;1;1;1;7;j.p.;4;24;;06_line_m2.csv
+Dwie kolejki 6 | MOST, oczekiwanie na M2 | 4 zlecenia, 2 maszyny;2;STO;Zmiana liczby bloków O;11;11;4;3;1;1;1;7;min;4;24;;06_line_m2.csv
+Eksperyment 01 | MOST i MOpt na trzech maszynach;3;Koszt;Zmiana liczby bloków O;12;12;10;9;1;1;1;12;j.p.;4;24;;most_3m.csv
+Eksperyment 01 | MOST i MOpt na trzech maszynach;3;STO;Zmiana liczby bloków O;12;12;10;9;1;1;1;12;min;4;24;;most_3m.csv
+ART3 | przykład 1, W1 | 1 maszyna | minimum 80 j.p.;1;Koszt;Bez zmian;5;5;0;0;1;1;1;80;j.p.;4;24;;ART3_Przyklad_1_W1_koszt_80.csv
+ART3 | przykład 1, W1 | 1 maszyna | minimum 80 j.p.;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;ART3_Przyklad_1_W1_koszt_80.csv
+ART3 | przykład 1, W2 | 1 maszyna | minimum 60 j.p.;1;Koszt;Bez zmian;5;5;0;0;1;1;1;60;j.p.;4;24;;ART3_Przyklad_1_W2_koszt_60.csv
+ART3 | przykład 1, W2 | 1 maszyna | minimum 60 j.p.;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;ART3_Przyklad_1_W2_koszt_60.csv
+ART3 | przykład 1, W3 | 1 maszyna | minimum 50 j.p.;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;ART3_Przyklad_1_W3_koszt_50.csv
+ART3 | przykład 1, W4 | 1 maszyna | minimum 30 j.p.;1;Koszt;Bez zmian;4;4;0;0;1;1;1;30;j.p.;4;24;;ART3_Przyklad_1_W4_koszt_30.csv
+ART3 | przykład 1, W4 | 1 maszyna | minimum 30 j.p.;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;ART3_Przyklad_1_W4_koszt_30.csv
+ART3 | przykład 1, W5 | 1 maszyna | minimum 110 j.p.;1;Koszt;Bez zmian;5;5;0;0;1;1;1;110;j.p.;4;24;;ART3_Przyklad_1_W5_koszt_110.csv
+ART3 | przykład 1, W5 | 1 maszyna | minimum 110 j.p.;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;ART3_Przyklad_1_W5_koszt_110.csv
+Dwie kolejki 1 | komplet komponentów | 4 zlecenia, 1 maszyna;1;Koszt;Bez zmian;5;5;0;0;1;1;1;80;j.p.;4;24;;01_complete.csv
+Dwie kolejki 1 | komplet komponentów | 4 zlecenia, 1 maszyna;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;01_complete.csv
+Dwie kolejki 10 | X1, X2, X3 na stanie | 1 maszyna;1;Koszt;Bez zmian;3;3;0;0;1;1;1;4;j.p.;3;6;;10_x123.csv
+Dwie kolejki 10 | X1, X2, X3 na stanie | 1 maszyna;1;STO;Bez zmian;4;4;0;0;1;1;1;1;min;3;6;;10_x123.csv
+Dwie kolejki 11 | X1 i X3 na stanie, brak X2 | 1 maszyna;1;Koszt;Bez zmian;2;2;0;0;1;1;1;0;j.p.;2;2;Z2;11_no_x2.csv
+Dwie kolejki 11 | X1 i X3 na stanie, brak X2 | 1 maszyna;1;STO;Bez zmian;2;2;0;0;1;1;1;0;min;2;2;Z2;11_no_x2.csv
+Dwie kolejki 17 | brak X3, dostępne X1 i X2;1;Koszt;Bez zmian;2;2;0;0;1;1;1;4;j.p.;2;2;Z3;17_no_x3.csv
+Dwie kolejki 17 | brak X3, dostępne X1 i X2;1;STO;Bez zmian;3;3;0;0;1;1;1;1;min;2;2;Z3;17_no_x3.csv
+Dwie kolejki 18 | tylko X2 na stanie;1;Koszt;Bez zmian;1;1;0;0;1;1;1;0;j.p.;1;1;Z1, Z3;18_only_x2.csv
+Dwie kolejki 18 | tylko X2 na stanie;1;STO;Bez zmian;1;1;0;0;1;1;1;0;min;1;1;Z1, Z3;18_only_x2.csv
+Dwie kolejki 5 | termin, koszt i arkusze | 4 zlecenia, 1 maszyna;1;Koszt;Bez zmian;5;5;0;0;1;1;1;110;j.p.;4;24;;05_tradeoff.csv
+Dwie kolejki 5 | termin, koszt i arkusze | 4 zlecenia, 1 maszyna;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;05_tradeoff.csv
+Eksperyment 02 | MOpt-ε • kiedy wystarczą trzy arkusze?;1;Koszt;Bez zmian;6;6;0;0;1;1;1;0;j.p.;6;720;;two_thresholds.csv
+Eksperyment 02 | MOpt-ε • kiedy wystarczą trzy arkusze?;1;STO;Bez zmian;6;6;0;0;1;1;1;0;min;6;720;;two_thresholds.csv
+Eksperyment 03 | Koszt czy termin? Pięć minut tolerancji;1;STO;Bez zmian;5;5;0;0;1;1;1;10;min;4;24;;grace.csv
+Eksperyment 13 | MOpt-ε • mniej arkuszy, wyższe kary;1;Koszt;Bez zmian;4;4;0;0;1;1;1;4;j.p.;4;24;;13_arkusze_kary.csv
+Eksperyment 13 | MOpt-ε • mniej arkuszy, wyższe kary;1;STO;Bez zmian;5;5;0;0;1;1;1;1;min;4;24;;13_arkusze_kary.csv
+MPER 2014 | odpad arkuszy | ε=10 min | 2 arkusze, odpad 20%;1;Koszt;Bez zmian;5;5;0;0;1;1;1;80;j.p.;4;24;;mper_2014_sheet_waste.csv
+MPER 2014 | odpad arkuszy | ε=10 min | 2 arkusze, odpad 20%;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;mper_2014_sheet_waste.csv
+START: esm_jobs.csv - jeden czas zlecenia;1;Koszt;Bez zmian;5;5;0;0;1;1;1;80;j.p.;4;24;;esm_jobs.csv
+START: esm_jobs.csv - jeden czas zlecenia;1;STO;Bez zmian;5;5;0;0;1;1;1;80;min;4;24;;esm_jobs.csv
+Co jeśli 3 | którą maszynę usprawnić? | 4 zlecenia, 2 maszyny;2;Koszt;Bez zmian;7;7;0;0;1;1;1;8;j.p.;4;24;;whatif_bottleneck.csv
+Co jeśli 3 | którą maszynę usprawnić? | 4 zlecenia, 2 maszyny;2;STO;Bez zmian;7;7;0;0;1;1;1;8;min;4;24;;whatif_bottleneck.csv
+Co jeśli 5 | zatrzymanie M1 lub M2 | 4 zlecenia, 2 maszyny;2;Koszt;Bez zmian;4;4;0;0;1;1;1;0;j.p.;4;24;;whatif_outage_transfer.csv
+Co jeśli 5 | zatrzymanie M1 lub M2 | 4 zlecenia, 2 maszyny;2;STO;Bez zmian;4;4;0;0;1;1;1;0;min;4;24;;whatif_outage_transfer.csv
+DYLEWSKI | przykład 1, W1 | 2 maszyny | minimum 9 j.p.;2;Koszt;Bez zmian;3;3;1;1;1;1;1;9;j.p.;3;6;;DYLEWSKI_Przyklad_1_W1_koszt_9.csv
+DYLEWSKI | przykład 1, W1 | 2 maszyny | minimum 9 j.p.;2;STO;Bez zmian;3;3;1;1;1;1;1;9;min;3;6;;DYLEWSKI_Przyklad_1_W1_koszt_9.csv
+DYLEWSKI | przykład 1, W2 | 2 maszyny | minimum 9 j.p.;2;Koszt;Bez zmian;3;3;0;0;1;1;1;9;j.p.;3;6;;DYLEWSKI_Przyklad_1_W2_koszt_9.csv
+DYLEWSKI | przykład 1, W2 | 2 maszyny | minimum 9 j.p.;2;STO;Bez zmian;3;3;1;1;1;1;1;9;min;3;6;;DYLEWSKI_Przyklad_1_W2_koszt_9.csv
+DYLEWSKI | przykład 1, W3 | 2 maszyny | minimum 16 j.p.;2;Koszt;Bez zmian;3;3;1;1;1;1;1;16;j.p.;3;6;;DYLEWSKI_Przyklad_1_W3_koszt_16.csv
+DYLEWSKI | przykład 1, W3 | 2 maszyny | minimum 16 j.p.;2;STO;Bez zmian;3;3;1;1;1;1;1;9;min;3;6;;DYLEWSKI_Przyklad_1_W3_koszt_16.csv
+DYLEWSKI | przykład 2, W1 | 2 maszyny | minimum 11 j.p.;2;Koszt;Bez zmian;3;3;2;2;1;1;1;11;j.p.;3;6;;DYLEWSKI_Przyklad_2_W1_koszt_11.csv
+DYLEWSKI | przykład 2, W1 | 2 maszyny | minimum 11 j.p.;2;STO;Bez zmian;3;3;2;2;1;1;1;11;min;3;6;;DYLEWSKI_Przyklad_2_W1_koszt_11.csv
+DYLEWSKI | przykład 2, W2 | 2 maszyny | minimum 16 j.p.;2;Koszt;Bez zmian;3;3;1;1;1;1;1;16;j.p.;3;6;;DYLEWSKI_Przyklad_2_W2_koszt_16.csv
+DYLEWSKI | przykład 2, W2 | 2 maszyny | minimum 16 j.p.;2;STO;Bez zmian;3;3;2;2;1;1;1;11;min;3;6;;DYLEWSKI_Przyklad_2_W2_koszt_16.csv
+Eksperyment 05 | Dwie kolejki • jedna dostawa czy dwie?;2;Koszt;Bez zmian;2;2;0;0;1;1;1;0;j.p.;2;2;Z2, Z3;shared_risk.csv
+Eksperyment 05 | Dwie kolejki • jedna dostawa czy dwie?;2;STO;Bez zmian;2;2;0;0;1;1;1;0;min;2;2;Z2, Z3;shared_risk.csv
+Eksperyment 07 | MO • najkrótsze zlecenie opóźnia resztę;2;Koszt;Bez zmian;9;9;3;3;1;1;1;5;j.p.;5;120;;07_najkrotsze.csv
+Eksperyment 07 | MO • najkrótsze zlecenie opóźnia resztę;2;STO;Bez zmian;9;9;3;3;1;1;1;5;min;5;120;;07_najkrotsze.csv
+Eksperyment 11 | Awaria M1 • ile postoju pochłonie zapas czasu?;2;Koszt;Bez zmian;4;4;0;0;1;1;1;0;j.p.;4;24;;11_zapas_czasu.csv
+Eksperyment 11 | Awaria M1 • ile postoju pochłonie zapas czasu?;2;STO;Bez zmian;4;4;0;0;1;1;1;0;min;4;24;;11_zapas_czasu.csv
+Eksperyment 14 | Robust MC kontra MOpt • częste awarie;2;Koszt;Bez zmian;10;10;5;5;1;1;1;531;j.p.;5;120;;14_robust.csv
+Eksperyment 14 | Robust MC kontra MOpt • częste awarie;2;STO;Bez zmian;10;10;5;5;1;1;1;531;min;5;120;;14_robust.csv
+MPER 2017 | przykład 1 | 2 maszyny | minimum STO 9 min;2;Koszt;Bez zmian;3;3;1;1;1;1;1;9;j.p.;3;6;;esm_paper_01.csv
+MPER 2017 | przykład 1 | 2 maszyny | minimum STO 9 min;2;STO;Bez zmian;3;3;1;1;1;1;1;9;min;3;6;;esm_paper_01.csv
+MPER 2017 | przykład 2 | 2 maszyny | minimum STO 6 min;2;Koszt;Bez zmian;3;3;0;0;1;1;1;6;j.p.;3;6;;esm_paper_02.csv
+MPER 2017 | przykład 2 | 2 maszyny | minimum STO 6 min;2;STO;Bez zmian;3;3;0;0;1;1;1;6;min;3;6;;esm_paper_02.csv
+MPER 2017 | przykład 3 | 2 maszyny | minimum STO 1 min;2;Koszt;Bez zmian;4;4;0;0;1;1;1;1;j.p.;3;6;;esm_paper_03.csv
+MPER 2017 | przykład 3 | 2 maszyny | minimum STO 1 min;2;STO;Bez zmian;4;4;0;0;1;1;1;1;min;3;6;;esm_paper_03.csv
+Dwie kolejki 7 | MOST, dodatkowa M3 | 4 zlecenia, 3 maszyny;3;Koszt;Bez zmian;13;13;3;3;1;1;1;49;j.p.;4;24;;07_line_m3.csv
+Dwie kolejki 7 | MOST, dodatkowa M3 | 4 zlecenia, 3 maszyny;3;STO;Bez zmian;15;15;13;13;1;1;1;30;min;4;24;;07_line_m3.csv
+Co jeśli 1 | wydajność, przezbrojenia i straty | 4 zlecenia, 1 maszyna;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;whatif_process.csv
+Dwie kolejki 12 | dostawa X2 w 4. minucie | podczas Z1;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;12_x2_min4.csv
+Dwie kolejki 13 | dostawa X2 w 6. minucie | koniec Z1;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;13_x2_min6.csv
+Dwie kolejki 14 | dostawa X2 w 8. minucie | po Z1;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;14_x2_min8.csv
+Dwie kolejki 15 | dostawa X2 w 25. minucie | przestój;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;15_x2_min25.csv
+Dwie kolejki 19 | pusty magazyn, brak dostaw;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;19_empty.csv
+Dwie kolejki 2 | dostawa po 30 min | 3 zlecenia, 1 maszyna;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;02_delivery.csv
+Eksperyment 04 | ECO Waste • zero spóźnień, różny odpad;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;eco_tie.csv
+Eksperyment 09 | Dwie kolejki • czy opłaca się czekać na X2?;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;09_czekanie.csv
+Eksperyment 15 | Przezbrojenia • A–B–A czy A–A–B?;1;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;15_przezbrojenia.csv
+BADANIE | X2 na stanie częściowo, dwaj dostawcy i macierz przezbrojeń | 2 maszyny;2;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;study_supply.csv
+Co jeśli 2 | dostawy i uzupełnienie braków | 5 zleceń, 2 maszyny;2;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;whatif_recovery.csv
+Co jeśli 6 | dostawa i awaria M2 | 4 zlecenia, 2 maszyny;2;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;whatif_outage_delivery.csv
+Dwie kolejki 4 | wspólny zapas | 4 zlecenia, 2 maszyny;2;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;04_shared.csv
+Eksperyment 10 | Dostawcy • tani zakup, wysoka kara;2;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;10_dostawcy.csv
+Dwie kolejki 8 | dostawy w 8. i 16. minucie | 4 zlecenia, 3 maszyny;3;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;08_split_delivery.csv
+Dwie kolejki 9 | brak X i zwolnienie KIT | 4 zlecenia, 3 maszyny;3;—;MOST niedostępny w konfiguracji przykładu;;;;;;;;;;;;;09_missing_x.csv

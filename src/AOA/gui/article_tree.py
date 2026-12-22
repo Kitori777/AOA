@@ -31,7 +31,11 @@ def tree_legend(figure: Figure) -> list[tuple[str, str]]:
     colors = {p.get_edgecolor() for p in blocks}
     entries = []
     if to_rgba(PLAN_COLOR) in colors:
-        entries.append(("●  Wybrany plan", "#59d99d"))
+        multiple = any(
+            t.get_visible() and (t.get_gid() or "").startswith("tree-optimal-choice-")
+            for t in ax.texts
+        )
+        entries.append(("●  Plany optymalne" if multiple else "●  Wybrany plan", "#59d99d"))
     if to_rgba(MT_COLOR) in colors:
         entries.append(("●  Fragment MT", "#f7c553"))
     if any(
@@ -117,7 +121,7 @@ def build_article_tree_figure(
     for node in nodes[1:]:
         children[node.parent_id].append(node)
     lines: dict[str, tuple[str, ...]] = {}
-    selected_rows: dict[str, int] = {}
+    selected_rows: dict[str, set[int]] = defaultdict(set)
     widths: dict[str, float] = {}
     box_heights: dict[str, float] = {}
     heights: dict[int, float] = defaultdict(float)
@@ -135,7 +139,7 @@ def build_article_tree_figure(
                     destinations[first_branch.edge_label] += " (pierwszy wybór)"
             for index, (label, _) in enumerate(node.decision_rows, 1):
                 if label in selected:
-                    selected_rows[node.node_id] = index
+                    selected_rows[node.node_id].add(index)
             # Keep each candidate's calculation and destination on the same line.
             rows = [
                 formula + (f"  → {destinations[label]}" if label in destinations else "")
@@ -213,7 +217,7 @@ def build_article_tree_figure(
         lines[node.node_id] = text
         prefix = measure(f"({node.node_id}) ", bold, False)[0]
         widths[node.node_id] = 18 + max(
-            measure(line, bold if i == selected_rows.get(node.node_id) else font, "$" in line)[0]
+            measure(line, bold if i in selected_rows[node.node_id] else font, "$" in line)[0]
             + (prefix if i == 0 else 0)
             for i, line in enumerate(text)
         )
@@ -407,7 +411,10 @@ def build_article_tree_figure(
         ax.text(left + 9, y - 9, prefix, va="top", fontproperties=bold)
         shift = measure(prefix, bold, False)[0]
         for i, line in enumerate(lines[node_id]):
-            active = i == selected_rows.get(node_id)
+            active = i in selected_rows[node_id]
+            choice_id = f"tree-choice-{node_id}"
+            if len(selected_rows[node_id]) > 1:
+                choice_id = f"tree-optimal-choice-{node_id}-{i}"
             ax.text(
                 left + 9 + (shift if i == 0 else 0),
                 y - 9 - i * 14,
@@ -415,7 +422,7 @@ def build_article_tree_figure(
                 va="top",
                 fontproperties=bold if active else font,
                 color="#11632e" if active else red if " ×  " in line else "black",
-                gid=f"tree-choice-{node_id}" if active else None,
+                gid=choice_id if active else None,
             )
 
         spokes = branches[node_id]

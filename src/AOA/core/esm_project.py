@@ -19,6 +19,7 @@ from AOA.core.engineering_methods import (
 from AOA.core.esm_costs import DelayPenalty, job_penalty, objective_value, validate_objective
 from AOA.core.experiment_catalog import EXPERIMENT_LABELS
 from AOA.core.flowshop import (
+    ESM_TREE_VIEW_LIMIT,
     FLOW_METHODS,
     FlowShopJob,
     FlowShopResult,
@@ -64,7 +65,6 @@ ESM_OPTIONAL_COLUMNS: tuple[str, ...] = (
 )
 ESM_MAX_JOBS = 10
 ESM_MAX_MACHINES = 8
-ESM_TREE_VIEW_LIMIT = 45
 ESM_DEFAULT_SCENARIO = "esm_jobs.csv"
 ESM_COMPARISON_METHODS = ("MT", "MO", "MZO", "MOPT")
 ESM_TIME_MODES = {
@@ -796,6 +796,12 @@ def build_most_solution_tree(
             extra -= 1
         paths.append(path)
         included.add(path)
+    highlighted = preferred.copy()
+    if solution.confirmed and not path_only:
+        target = round(objective_value(solution.evaluation), 9)
+        for path in paths:
+            if trace[path].get("score") == target:
+                highlighted.update(path[:i] for i in range(len(path) + 1))
     ids = {path: f"B{i}" for i, path in enumerate(paths, 1)}
     metric = "Koszt" if objective == "cost" else "STO"
     symbol = "Sbr" if stages > 1 else "Kop" if objective == "cost" else "Sop"
@@ -904,9 +910,13 @@ def build_most_solution_tree(
                 label=f"{node_id} | {edge or 'MOST'}",
                 details="\n".join(lines),
                 depth=len(path),
-                chosen=path in preferred,
+                chosen=path in highlighted,
                 leaf=leaf,
-                status="best" if path in preferred else "pokonany",
+                status="best"
+                if path in preferred
+                else "alternative"
+                if path in highlighted
+                else "pokonany",
                 score=score,
                 article_lines=lines,
                 cut_orders=tuple(jobs[i].job_id for i in inline),
@@ -925,41 +935,9 @@ def build_most_solution_tree(
             lines = [f"{duration_symbol}′={total:g}−{duration:g}={remaining_time:g}", ""]
             bound_expression = f"LB={bound:g}"
             lines[0] += f", {symbol}={accumulated:g}+{charges[i]:g}={partial:g}"
-            if round(partial, 9) > limit:
-                # The alternative was open on entry. No extra operation was
-                # needed to reject it after a better plan had been found.
-                lines[1] = f"Przy wejściu: {partial:g} ≤ {state['entry_limit']:g}"
-                bound_expression = f"Po poprawie: {partial:g}"
-                bound = partial
-            elif stages > 1:
-                lines[1] = f"Po uwzględnieniu kolejności na M1–M{stages}"
-            else:
-                charges_after_cut = []
-                formulas = []
-                for j in remaining:
-                    job = jobs[j]
-                    penalty = job_penalty(job) if objective == "cost" else DelayPenalty()
-                    charge = penalty.charge(remaining_time, job.deadline)
-                    charges_after_cut.append(charge)
-                    difference = f"{remaining_time:g}−{job.deadline:g}"
-                    if penalty.grace_min:
-                        difference += f"−{penalty.grace_min:g}"
-                    if remaining_time < job.deadline + penalty.grace_min:
-                        difference = f"max({difference}; 0)"
-                    if penalty.rate_per_min != 1:
-                        difference = f"{penalty.rate_per_min:g}·({difference})"
-                    formulas.append(f"p({job.job_id})={difference}={charge:g}")
-                lines[1] = ", ".join(formulas)
-                if bound != partial:
-                    bound_expression = f"LB={partial:g}+{min(charges_after_cut):g}={bound:g}"
-            tied = round(bound, 9) == round(limit, 9)
-            relation = "=" if tied else ">"
-            reason = (
-                "remis celu i brak poprawy kryteriów dodatkowych"
-                if tied
-                else "ponad najlepszy wynik"
-            )
-            lines.append(f"{bound_expression}{relation}{limit:g} · {reason}")
+            lines[1] = f"Po uwzględnieniu kolejności na M1–M{stages}"
+            reason = "ponad najlepszy wynik"
+            lines.append(f"{bound_expression}>{limit:g} · {reason}")
             cut_nodes.append(
                 EsmTreeNode(
                     node_id=f"O{len(cut_nodes) + 1}",
@@ -998,7 +976,9 @@ def esm_tree_counts(result: dict) -> dict[str, int | str]:
     visible_cut_blocks = sum(bool(node.cut_reason) for node in visible)
     counts = {
         "liscie": len(visible),
-        "bloki_najlepszej_sciezki": sum(node.chosen for node in visible),
+        "bloki_najlepszej_sciezki": sum(
+            node.chosen and node.status != "alternative" for node in visible
+        ),
         "etykiety_galezi": len(visible) - 1 + cuts - visible_cut_blocks,
         "pelne_plany": sum(node.leaf and not node.cut_reason for node in visible),
         "odciete_galezie": cuts,

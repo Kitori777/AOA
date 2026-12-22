@@ -19,6 +19,8 @@ from AOA.gui.engineering_exports import METHOD_LABELS, PROOF_LABELS
 
 SOLUTION_TREE = "Drzewo rozwiązań"
 CUT_TREE = "Drzewo z blokami O"
+CUT_DETAILS = "Drzewo z obliczeniami odcięć"
+TREE_MODES = (SOLUTION_TREE, CUT_TREE, CUT_DETAILS)
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class TreeView:
         prefix = {
             SOLUTION_TREE: "drzewo",
             CUT_TREE: "drzewo_z_blokami_o",
+            CUT_DETAILS: "drzewo_z_odcieciami",
             "Ścieżka planu": "plan",
             "Pierwsza ścieżka": "pierwsza_sciezka",
             "Najlepsza ścieżka": "najlepsza_sciezka",
@@ -55,14 +58,14 @@ class TreeView:
 
 def most_tree_modes(view: TreeView, history: list[list[TreeView]]) -> dict[str, TreeView]:
     """Keep the switch tied to the selected run even after reloading the same CSV."""
-    if view.method != "MOST" or view.variant not in (SOLUTION_TREE, CUT_TREE):
+    if view.method != "MOST" or view.variant not in TREE_MODES:
         return {}
     for run in reversed(history):
         if any(item is view for item in run):
             return {
                 item.variant: item
                 for item in run
-                if item.method == "MOST" and item.variant in (SOLUTION_TREE, CUT_TREE)
+                if item.method == "MOST" and item.variant in TREE_MODES
             }
     return {}
 
@@ -216,14 +219,20 @@ def tree_views(result: dict, example: str) -> list[TreeView]:
         first = f"Pierwszy plan {result['initial_objective']:g} {unit}"
         summary.extend([first, f"Odwiedzone stany {result['search_states']}"])
     note = "  ·  ".join(summary) + "\n" + direction
-    views = [view(SOLUTION_TREE, nodes, note)]
+    full_note = note
     if most:
-        if any(state["choice_cuts"] for state in solution.trace.values()):
+        optimal = sum(n.chosen and n.leaf for n in nodes)
+        if optimal > 1:
+            full_note += f"\nWidoczne plany optymalne: {optimal}  ·  To samo minimum ({name})."
+            full_note += " O wyborze planu decydują następnie odpad i czas zakończenia."
+        if result.get("ties_truncated"):
+            full_note += "\nOsiągnięto limit prezentacji remisów. Mogą istnieć inne równorzędne plany."
+    views = [view(SOLUTION_TREE, nodes, full_note)]
+    if most:
+        if any(n.cut_orders for n in nodes):
             detailed = build_most_solution_tree(solution, show_cut_blocks=True)
-        else:
-            detailed = []
-        if any(n.cut_reason for n in detailed):
-            views.append(view(CUT_TREE, detailed, note))
+            variant = CUT_TREE if any(n.cut_reason for n in detailed) else CUT_DETAILS
+            views.append(view(variant, detailed, full_note))
         views.append(
             view(
                 "Pierwsza ścieżka",
@@ -238,7 +247,7 @@ def tree_views(result: dict, example: str) -> list[TreeView]:
             n, cut_orders=(), article_lines=n.article_lines[:2] if not n.leaf else n.article_lines
         )
         for n in nodes
-        if n.chosen
+        if n.chosen and n.status != "alternative"
     ]
     if best:
         views.append(view("Najlepsza ścieżka", best, note))

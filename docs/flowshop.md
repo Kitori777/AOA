@@ -111,9 +111,15 @@ dolicza się tolerancję, a kᵢ oznacza stawkę kary. Dla STO kᵢ = 1.
   zlecenia z aᵢ = 0. W ramach każdej grupy decyduje rosnący priorytet
   qᵢ = pᵢ + rᵢ, a przy remisie identyfikator zlecenia. W wariancie
   kosztowym qᵢ jest wskaźnikiem kolejności łączącym karę i zapas.
-- Priorytet qᵢ ustala kolejność badania. Gałąź jest odcinana, gdy dolne
-  ograniczenie przekracza wynik najlepszego pełnego planu lub gdy nie może
-  poprawić żadnego kryterium w porównaniu z planem o tej samej wartości celu.
+- Na jednej maszynie pierwszy pełny plan MOST wyznacza granicę U.
+  Przy każdym wyborze, również po powrocie do wcześniejszego bloku,
+  porównujemy Kₒₚ + pᵢ (dla STO odpowiednio Sₒₚ + pᵢ) z aktualnym U.
+  Jeśli suma jest mniejsza lub równa U, tworzymy blok B. Dopiero w tym
+  bloku sprawdzamy kolejne zlecenia. Przy sumie większej od U przekreślamy
+  zlecenie w bloku rodzica.
+- Jeżeli wszystkie pozostałe zlecenia mieszczą się w terminie w dowolnej
+  kolejności i odpad jest stały, po pierwszym planie pozostałe permutacje
+  sprawdzamy na końcu. Mogą dać remis, ale nie obniżą wyniku tej gałęzi.
 
 Na wielu maszynach dla każdego kandydata oblicza się optymistyczne
 chwile zwolnienia maszyn po pozostałych zleceniach. Następnie symuluje
@@ -132,26 +138,32 @@ Definicje i uzasadnienie ograniczeń opisuje [podrozdział MOST](Podrozdzial_MOS
 ### Jak czytać drzewo MOST
 
 Kliknij **Utwórz drzewo MOST**. Tytuł okna zawiera metodę, rodzaj widoku i nazwę
-przykładu. Numery B pokazują kolejność rozwijania widocznych bloków. Zielona
-ścieżka prowadzi do najlepszego znalezionego planu. Gdy w danym bloku metoda
+przykładu. Numery B pokazują kolejność rozwijania widocznych bloków. Po potwierdzeniu
+optimum zielone ścieżki wskazują wszystkie widoczne
+plany o minimalnym koszcie lub STO. Widok **Najlepsza ścieżka** pokazuje
+tylko harmonogram wybrany do realizacji. Gdy plany mają ten sam koszt lub STO,
+o wyborze decyduje następnie mniejszy odpad i wcześniejsze zakończenie
+produkcji. Jeżeli dana gałąź może jedynie wyrównać wynik główny i nie poprawi
+pozostałych kryteriów, MOST może sprawdzić ją po potwierdzeniu optimum.
+Po wyczerpaniu limitu czasu, stanów lub miejsca na dodatkowe plany widok
+informuje, że lista remisów może być niepełna. Gdy w danym bloku metoda
 najpierw rozwinęła inną gałąź, dopisek „pierwszy wybór” wskazuje tę gałąź.
 Drzewo powstaje od końca, a kolejność w liściu czyta się od początku produkcji.
 Legenda zmienia się wraz z widokiem. Oznaczenie MT pojawia się tylko wtedy,
 gdy widać żółty fragment drzewa.
 
 - **Drzewo rozwiązań** zawiera bloki B. Przekreślone zlecenie oznacza odcięcie.
-- **Drzewo z blokami O** pokazuje, które opcje mieściły się w granicy kosztu
-  lub STO przy wejściu do danego bloku B. Blok O powstaje, jeśli taką opcję
-  odrzucono po znalezieniu lepszego planu w innej gałęzi albo po wyliczeniu
-  silniejszego dolnego ograniczenia. Bezpośrednie odcięcia pozostają przekreślone.
-  Rozwinięta gałąź, która dała gorszy pełny plan, zachowuje swoje bloki B.
+- **Drzewo z obliczeniami odcięć** podaje przy każdym odcięciu rachunek
+  i granicę obowiązującą w chwili sprawdzenia.
+- Gdy na wielu maszynach dopiero dodatkowe oszacowanie wyklucza wybór,
+  widok szczegółowy nosi nazwę **Drzewo z blokami O**. Taka gałąź prowadzi
+  do bloku O z obliczeniem dolnej granicy. Bezpośrednie odcięcia pozostają
+  przekreślone.
 
 W **ART3, przykład 2, W2** przy wejściu do B3 obowiązuje granica 350 j.p.
 Tylko Z5 mieści się w tej granicy (270 + 80 = 350) i prowadzi do B4.
 Z4 (270 + 120 = 390) i Z3 (270 + 140 = 410) odpadają od razu.
-W widoku z blokami O widać te obliczenia na czerwono w B3.
-Na stronie 4 [opracowania MOST](Podrozdzial_MOST.pdf#page=4) opisano również
-pięć opcji, które odpadły później i otrzymały bloki O.
+Po poprawie planu w B8 kolejne wybory są porównywane z granicą 300 j.p.
 
 W **Wszystkie drzewa i porównanie** można zestawić od jednego do czterech
 widoków z bieżącej sesji, także z różnych przykładów. Dla MOST dostępne są
@@ -181,25 +193,47 @@ koszt wynosi 140 j.p. Wszystkie trzy zlecenia w B3 mają dodatnie opóźnienie.
 | Z1 | 90 − 30 = 60 | 10 | 70 | Odcięcie, bo 140 + 60 > 160. |
 
 Pierwszy plan to Z1 → Z3 → Z2 → Z4 → Z5. Minimum **160 j.p.** osiąga
-Z1 → Z2 → Z3 → Z4 → Z5. Drzewo ma 10 bloków B, a dodatkowy widok pokazuje 3 bloki O.
+Z1 → Z2 → Z3 → Z4 → Z5. Drzewo ma **13 bloków B**.
+Po powrocie do B2 wybór Z2 prowadzi do B8 (80 + 80 = 160), a Z3 do B9
+(80 + 70 = 150). Z B10 wybór Z5 prowadzi do B11 (120 + 30 = 150).
+Żadne z tych przejść nie jest przekreślone.
 
 **ART3, przykład 2, W2.** Dla kosztu opóźnień wartości pᵢ w B1 wynoszą
 170, 140, 260, 240 i 320 j.p., a wartości qᵢ wynoszą 180, 160, 300, 270
 i 380. Pierwsza ścieżka wybiera Z2 na koniec i daje 350 j.p. w B5.
 W B7 Z3 ma zerowe opóźnienie i q = 40, więc ma pierwszeństwo przed spóźnionym
 Z1 z q = 30. Przejście przez Z3 do B8 daje potwierdzone minimum **300 j.p.**
-Drzewo ma 11 bloków B. Dodatkowy widok pokazuje 5 bloków O.
-
-| Blok | Alternatywa | Powód odcięcia |
-|---|---|---|
-| O1 | B1 → Z5 | 320 ≤ 350 przy wejściu, potem 320 > 300 |
-| O2 | B2 → Z3 | 140 + 180 = 320 ≤ 350, potem 320 > 300 |
-| O3 | B2 → Z5 | 140 + 160 = 300, ale najtańsza kontynuacja daje co najmniej 340 |
-| O4 | B7 → Z1 | 300 + 20 = 320 ≤ 350, po znalezieniu B8 już 320 > 300 |
-| O5 | B9 → Z2 | 170 + 120 = 290, ale najtańsza kontynuacja daje co najmniej 370 |
+Drzewo ma **13 bloków B**. Z B2 wybór Z5 prowadzi do B9 (140 + 160 = 300),
+a z B10 wybór Z2 do B11 (170 + 120 = 290). Po powrocie z B8 odcinamy
+bezpośrednio Z1 w B7, Z3 w B2 oraz Z5 w B1. Każda z tych trzech sum wynosi
+320 j.p. i przekracza nową granicę 300 j.p.
 
 W B6 obie alternatywy Z1 i Z3 dają po 380 j.p. Już przy wejściu
 przekraczają 350 j.p., dlatego widnieją przy nich tylko przekreślenia.
+
+**Dylewski, przykład 1.** W B4 plan Z2 → Z1 → Z3 daje STO = 11 min.
+W B5 po wyborze Z1 suma 9 + 2 = 11 pozwala utworzyć B6. Plan
+Z3 → Z1 → Z2 ma to samo STO. Obie ścieżki są optymalne.
+
+**Dylewski, przykład 4.** Po B8 obowiązuje STO = 160 min. W B7 wybór
+Z3 daje 160 + 10 = 170, więc wystarcza przekreślenie. Natomiast Z1 prowadzi
+z B9 do B10 (120 + 40 = 160) i z B11 do B12 (110 + 50 = 160).
+
+### Kontrola drzew MOST na przykładach z aplikacji
+
+[Zestawienie wyników](Weryfikacja_drzew_MOST.csv) porównuje drzewa z wersji
+`808dd9d` z poprawionymi drzewami przy domyślnej liczbie maszyn każdego
+przykładu. Dla 51 przykładów sprawdzono oddzielnie STO i koszt opóźnień.
+W każdej z 102 prób przeliczono wszystkie kolejności dopuszczonych zleceń.
+Przy dwóch kolejkach wynik dotyczy tylko zleceń, które przeszły kontrolę
+komponentów. Pozostałe 17 przykładów oznaczono jako niedostępne dla MOST.
+
+W 22 przykładach zmieniła się liczba bloków B lub O. W 15 z nich wcześniejsze
+drzewo pomijało co najmniej jeden plan o minimalnym STO lub koszcie.
+Wartość minimum i wybrana kolejność pozostały bez zmian. W przykładzie 4
+z MPER 2017 na dwóch maszynach cztery plany mają STO równe 0 min. Dwa kończą
+się po 51 min, a pozostałe dwa po 52 min. Widok najlepszej ścieżki wskazuje
+jeden z planów trwających 51 min.
 
 ### Jak czytać wyniki porównania
 
@@ -230,7 +264,7 @@ przeszukania do uzyskania tej wartości. Zero oznacza wynik uzyskany
 w fazie budowania lub poprawiania planu początkowego. Wyniki zestawiono
 w [porównaniu bloków](Porownanie_blokow_MOST_MOpt.csv).
 
-Przy równym koszcie lub STO dodatkowa dolna granica odpadu obejmuje
+Na wielu maszynach przy równym koszcie lub STO dodatkowa dolna granica odpadu obejmuje
 znane przejścia w sufiksie, najtańsze wejście z prefiksu do sufiksu
 i wagę najtańszego drzewa rozpinającego pozostałe zlecenia. Każde
 połączenie tego drzewa wycenia się w tańszym z dwóch kierunków.

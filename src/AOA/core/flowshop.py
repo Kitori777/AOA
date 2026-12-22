@@ -16,6 +16,7 @@ from AOA.core.esm_costs import cost_parameters, job_penalty, objective_value, va
 from AOA.core.optimization.models import Job
 
 FLOW_METHODS = ("MT", "MO", "MZO", "MOPT", "MOST", "ECO_WASTE", "COMPONENT_READY_EDD", "ROBUST_MC")
+ESM_TREE_VIEW_LIMIT = 45
 
 
 @dataclass(frozen=True)
